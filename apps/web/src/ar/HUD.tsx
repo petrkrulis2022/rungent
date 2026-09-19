@@ -19,6 +19,8 @@ interface HUDProps {
   onFire: () => void;
   onCatchStart: () => void;
   onCatchEnd: () => void;
+  /** Defaults to the old flow's CATCH_RANGE_M; scenarios pass their own radius. */
+  catchRadiusM?: number;
 }
 
 export function HUD(props: HUDProps) {
@@ -38,9 +40,10 @@ export function HUD(props: HUDProps) {
     onFire,
     onCatchStart,
     onCatchEnd,
+    catchRadiusM = CATCH_RANGE_M,
   } = props;
 
-  const canCatch = inRange && distanceM !== null && distanceM <= CATCH_RANGE_M;
+  const canCatch = inRange && distanceM !== null && distanceM <= catchRadiusM;
 
   return (
     <div style={S.root}>

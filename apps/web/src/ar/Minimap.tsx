@@ -8,28 +8,44 @@ interface LatLng {
   lng: number;
 }
 
+export interface MinimapMarker {
+  lat: number;
+  lng: number;
+  color: string;
+  label: string;
+}
+
 interface Props {
   route: LatLng[];
   hunter: LatLng;
   rungent: LatLng | null;
   rangeM: number;
   distanceM: number | null;
+  /**
+   * Additional labeled markers alongside the single `rungent` dot — Scenario
+   * 3's two conflicting breadcrumb streams (real + decoy), each labeled only
+   * by its live transport mode. Every other caller omits this and gets the
+   * original single-marker map unchanged.
+   */
+  extraMarkers?: MinimapMarker[];
 }
 
 const ll = (p: LatLng): [number, number] => [p.lat, p.lng];
 
-/** Keeps both you and the Rungent framed as either of you moves. */
-function Follow({ hunter, rungent }: { hunter: LatLng; rungent: LatLng | null }) {
+/** Keeps you and every Rungent-ish marker framed as any of them move. */
+function Follow({ hunter, rungent, extraMarkers }: { hunter: LatLng; rungent: LatLng | null; extraMarkers: MinimapMarker[] }) {
   const map = useMap();
+  const extraKey = extraMarkers.map((m) => `${m.lat},${m.lng}`).join(";");
   useEffect(() => {
     const pts: [number, number][] = [[hunter.lat, hunter.lng]];
     if (rungent && isFinite(rungent.lat)) pts.push([rungent.lat, rungent.lng]);
+    for (const m of extraMarkers) if (isFinite(m.lat)) pts.push([m.lat, m.lng]);
     if (pts.length === 1) {
       map.setView(pts[0], 16, { animate: false });
     } else {
       map.fitBounds(L.latLngBounds(pts).pad(0.45), { animate: false, maxZoom: 17 });
     }
-  }, [map, hunter.lat, hunter.lng, rungent?.lat, rungent?.lng]);
+  }, [map, hunter.lat, hunter.lng, rungent?.lat, rungent?.lng, extraKey]);
   return null;
 }
 
@@ -41,7 +57,7 @@ function Follow({ hunter, rungent }: { hunter: LatLng; rungent: LatLng | null })
  * DEV/TESTING: the Rungent dot relies on the worker's live position feed, which
  * bypasses the range gate. For the real game, delay or drop that feed.
  */
-export function Minimap({ route, hunter, rungent, rangeM, distanceM }: Props) {
+export function Minimap({ route, hunter, rungent, rangeM, distanceM, extraMarkers = [] }: Props) {
   if (!hunter || !isFinite(hunter.lat) || !isFinite(hunter.lng)) return null;
 
   return (
@@ -94,7 +110,15 @@ export function Minimap({ route, hunter, rungent, rangeM, distanceM }: Props) {
             pathOptions={{ color: "#07090c", fillColor: "#00FF6A", fillOpacity: 1, weight: 2 }}
           />
         )}
-        <Follow hunter={hunter} rungent={rungent} />
+        {extraMarkers.map((m, i) => (
+          <CircleMarker
+            key={i}
+            center={[m.lat, m.lng]}
+            radius={6}
+            pathOptions={{ color: "#07090c", fillColor: m.color, fillOpacity: 1, weight: 2 }}
+          />
+        ))}
+        <Follow hunter={hunter} rungent={rungent} extraMarkers={extraMarkers} />
       </MapContainer>
       <div
         style={{
@@ -107,8 +131,18 @@ export function Minimap({ route, hunter, rungent, rangeM, distanceM }: Props) {
         }}
       >
         <span style={{ color: "#00E5FF" }}>you</span>
-        <span style={{ color: "#00FF6A" }}>rungent</span>
-        <span>{distanceM != null ? `${distanceM.toFixed(0)} m` : rungent ? "—" : "no signal"}</span>
+        {extraMarkers.length > 0 ? (
+          extraMarkers.map((m, i) => (
+            <span key={i} style={{ color: m.color }}>
+              {m.label}
+            </span>
+          ))
+        ) : (
+          <>
+            <span style={{ color: "#00FF6A" }}>rungent</span>
+            <span>{distanceM != null ? `${distanceM.toFixed(0)} m` : rungent ? "—" : "no signal"}</span>
+          </>
+        )}
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ import { Component, type ReactNode } from "react";
  * error has to be readable on the device itself.
  */
 export class CanvasBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; /** Render nothing on failure instead of the banner — for a purely cosmetic child whose loss shouldn't be visible at all. */ silent?: boolean },
   { error: string | null }
 > {
   state = { error: null as string | null };
@@ -17,6 +17,9 @@ export class CanvasBoundary extends Component<
   }
 
   render() {
+    if (this.state.error && this.props.silent) {
+      return null;
+    }
     if (this.state.error) {
       return (
         <div

@@ -30,6 +30,13 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/routes-api/, ""),
       },
+      // services/api (the scenario system's spawn + movement-tick service).
+      // Dev-only; production sets VITE_SCENARIO_API_URL instead.
+      "/scenario-api": {
+        target: "http://localhost:8787",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/scenario-api/, ""),
+      },
     },
   },
   plugins: [

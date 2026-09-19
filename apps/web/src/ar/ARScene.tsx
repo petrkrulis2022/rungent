@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Rungent } from "./Rungent";
+import { Occluder } from "./Occluder";
 import { geoToScene, headingToWorldRotation, easeTowards } from "./anchoring";
 import type { LatLng } from "@rundown/shared";
 
@@ -110,6 +111,7 @@ function World({ hunter, headingDeg, rungent, rungentHeadingDeg, mode, locked, d
     <group ref={pitchRef}>
       <group ref={worldRef}>
         <ambientLight intensity={0.6} />
+        <Occluder hunter={hunter} />
         {smoothPos.current && (
           <Rungent
             position={[smoothPos.current.x, smoothPos.current.y, smoothPos.current.z]}

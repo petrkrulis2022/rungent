@@ -112,3 +112,7 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
     Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+
+// Zero-config scenario system tunables (§1.2 of the scenario spec) live in
+// their own file, additive to everything above.
+export * from "./scenarioConfig";
