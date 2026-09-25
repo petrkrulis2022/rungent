@@ -16,7 +16,7 @@
 
 export type SfxName = "lock" | "fire" | "hit" | "escaped" | "contact-lost" | "notice" | "purchase" | "warning";
 export type VoName = "contact" | "locked" | "down" | "escaped" | "contact-lost" | "inbound" | "noticed" | "confirmed";
-export type MusicTrack = "tracking" | "combat" | "resolved" | null;
+export type MusicTrack = "tracking" | "combat" | "resolved" | "spectator" | null;
 
 const MEDIA_BASE = "/media";
 
@@ -46,6 +46,7 @@ const MUSIC_FILES: Record<Exclude<MusicTrack, null>, string> = {
   tracking: "bg-tracking.mp3",
   combat: "bg-combat.mp3",
   resolved: "bg-resolved.mp3",
+  spectator: "bg-spectator.mp3",
 };
 
 const SFX_VOLUME = 0.7;

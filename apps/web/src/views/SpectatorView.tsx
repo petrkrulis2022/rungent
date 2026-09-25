@@ -4,6 +4,7 @@ import { TilesPovScene } from "../ar/TilesPovScene";
 import { StreetViewPovScene } from "../ar/StreetViewPovScene";
 import { SpectatorHUD } from "../ar/SpectatorHUD";
 import { CanvasBoundary } from "../ar/CanvasBoundary";
+import { setMusic } from "../ar/audio";
 import { bearingDeg } from "../ar/anchoring";
 import { getOrCreateAnonId } from "../lib/anonId";
 import {
@@ -58,6 +59,10 @@ export function SpectatorView({ onBack }: Props) {
   const tier1ConsumedRef = useRef(false);
   const tier1CapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Covers every exit path in one place, rather than wrapping every onBack
+  // call site individually — same pattern as the five combat views.
+  useEffect(() => () => setMusic(null), []);
+
   async function handleStart(lat: number, lng: number) {
     setArmError(null);
     setPhase("arming");
@@ -75,6 +80,7 @@ export function SpectatorView({ onBack }: Props) {
       setStreetViewCoverage(false);
       setTier1Notice(null);
       setPhase("active");
+      setMusic("spectator");
     } catch (e: any) {
       setArmError(e.message ?? "Could not start — try again.");
       setPhase("landing");
@@ -109,6 +115,11 @@ export function SpectatorView({ onBack }: Props) {
       if (!originRef.current) {
         originRef.current = { lat: v.lat, lng: v.lng! };
         justAnchored = true;
+        // Covers the ?spectate=<id> entry path, which skips handleStart
+        // entirely (phase starts "active" on mount) — no click to hang
+        // this on there, so autoplay may still block it; harmless either
+        // way, and a no-op if handleStart already started this same track.
+        setMusic("spectator");
       }
       setView(v);
 
