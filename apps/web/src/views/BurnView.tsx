@@ -7,6 +7,7 @@ import { CanvasBoundary } from "../ar/CanvasBoundary";
 import { HUD, DownBurst, type TakedownResult } from "../ar/HUD";
 import { Minimap, type MinimapMarker } from "../ar/Minimap";
 import { hapticPulse, playHeartbeat } from "../ar/feedback";
+import { playSfx, playVoice, setMusic } from "../ar/audio";
 import { getOrCreateAnonId } from "../lib/anonId";
 import {
   spawnSession,
@@ -70,6 +71,11 @@ export function BurnView({ onBack }: Props) {
   const resolvedRef = useRef(false);
   const sampleRef = useRef(sample);
   const wasInRangeRef = useRef(false);
+  const wasLockedRef = useRef(false);
+
+  // Covers every exit path in one place, rather than wrapping every onBack
+  // call site individually.
+  useEffect(() => () => setMusic(null), []);
 
   useEffect(() => {
     rungentRef.current = rungent;
@@ -109,7 +115,9 @@ export function BurnView({ onBack }: Props) {
       lockStartRef.current = null;
       catchStartRef.current = null;
       wasInRangeRef.current = false;
+      wasLockedRef.current = false;
       setPhase("active");
+      setMusic("tracking");
     } catch (e: any) {
       setArmError(e.message ?? "Could not start — try again.");
       setPhase("landing");
@@ -133,6 +141,9 @@ export function BurnView({ onBack }: Props) {
         wasInRangeRef.current = true;
         hapticPulse();
         playHeartbeat();
+        playSfx("notice");
+        playVoice("noticed");
+        setMusic("combat");
         setRaiseCameraPrompt(true);
         setTimeout(() => setRaiseCameraPrompt(false), 2500);
       } else if (!view?.in_range) {
@@ -207,7 +218,17 @@ export function BurnView({ onBack }: Props) {
     if (res.result === "hit" || res.result === "miss") {
       resolvedRef.current = true;
       setResolved(true);
+      if (res.result === "hit") {
+        playSfx("hit");
+        playVoice("down");
+        setMusic("resolved");
+      } else {
+        playSfx("escaped");
+        playVoice("escaped");
+        setMusic(null);
+      }
     }
+    if (type === "shoot") playSfx("fire");
     setResult({ ok: res.result === "hit", message: res.message });
   }
 
@@ -282,6 +303,16 @@ export function BurnView({ onBack }: Props) {
   }, []);
 
   const locked = lockProgress >= 1;
+
+  useEffect(() => {
+    if (locked && !wasLockedRef.current) {
+      wasLockedRef.current = true;
+      playSfx("lock");
+      playVoice("locked");
+    } else if (!locked) {
+      wasLockedRef.current = false;
+    }
+  }, [locked]);
 
   // ---------- landing ----------
   if (phase === "landing" || phase === "arming") {

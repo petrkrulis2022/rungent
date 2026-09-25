@@ -5,6 +5,7 @@ import { ARScene } from "../ar/ARScene";
 import { CanvasBoundary } from "../ar/CanvasBoundary";
 import { Minimap } from "../ar/Minimap";
 import { hapticPulse, playHeartbeat } from "../ar/feedback";
+import { playSfx, playVoice, setMusic } from "../ar/audio";
 import { getOrCreateAnonId } from "../lib/anonId";
 import {
   spawnSession,
@@ -44,6 +45,11 @@ export function FirstContactView({ onBack, onLaunchTakedown }: Props) {
 
   const wasInRangeRef = useRef(false);
 
+  // Covers every exit path (each "back" button, or the view unmounting when
+  // App.tsx swaps to a different scenario) in one place, rather than
+  // wrapping every onBack call site individually.
+  useEffect(() => () => setMusic(null), []);
+
   async function handleStart() {
     setArmError(null);
     if (provider.kind === "device" && !permissionGranted) {
@@ -68,6 +74,7 @@ export function FirstContactView({ onBack, onLaunchTakedown }: Props) {
       setPing(null);
       wasInRangeRef.current = false;
       setPhase("active");
+      setMusic("tracking");
     } catch (e: any) {
       setArmError(e.message ?? "Could not start — try again.");
       setPhase("landing");
@@ -89,6 +96,9 @@ export function FirstContactView({ onBack, onLaunchTakedown }: Props) {
         wasInRangeRef.current = true;
         hapticPulse();
         playHeartbeat();
+        playSfx("notice");
+        playVoice("contact");
+        setMusic("combat");
         setRaiseCameraPrompt(true);
         setTimeout(() => setRaiseCameraPrompt(false), 2500);
       } else if (!view?.in_range) {

@@ -6,6 +6,7 @@ import { ARScene } from "../ar/ARScene";
 import { CanvasBoundary } from "../ar/CanvasBoundary";
 import { HUD, DownBurst, type TakedownResult } from "../ar/HUD";
 import { Minimap, type MinimapMarker } from "../ar/Minimap";
+import { playSfx, playVoice, setMusic } from "../ar/audio";
 import { getOrCreateAnonId } from "../lib/anonId";
 import {
   spawnSession,
@@ -69,6 +70,14 @@ export function TheSetupView({ onBack }: Props) {
   const catchStartRef = useRef<number | null>(null);
   const resolvedRef = useRef(false);
   const sampleRef = useRef(sample);
+  const wasLockedRef = useRef(false);
+  const wasPurchasedRef = useRef(false);
+  const wasJammerTriggeredRef = useRef(false);
+  const wasCombatActiveRef = useRef(false);
+
+  // Covers every exit path in one place, rather than wrapping every onBack
+  // call site individually.
+  useEffect(() => () => setMusic(null), []);
 
   useEffect(() => {
     viewRef.current = view;
@@ -120,7 +129,12 @@ export function TheSetupView({ onBack }: Props) {
       setPotCredit(null);
       lockStartRef.current = null;
       catchStartRef.current = null;
+      wasLockedRef.current = false;
+      wasPurchasedRef.current = false;
+      wasJammerTriggeredRef.current = false;
+      wasCombatActiveRef.current = false;
       setPhase("active");
+      setMusic("tracking");
     } catch (e: any) {
       setArmError(e.message ?? "Could not start — try again.");
       setPhase("landing");
@@ -137,6 +151,34 @@ export function TheSetupView({ onBack }: Props) {
       const v = await fetchSetupView(session.session_id);
       if (!alive) return;
       setView(v);
+
+      if (v?.purchased_at && !wasPurchasedRef.current) {
+        wasPurchasedRef.current = true;
+        playSfx("purchase");
+        playVoice("confirmed");
+      }
+      if (v?.jammer_triggered_at && !wasJammerTriggeredRef.current) {
+        wasJammerTriggeredRef.current = true;
+        playSfx("warning");
+      }
+
+      // Mirrors the render-time `showCombat` check below, computed here
+      // instead (inside an effect that already runs unconditionally) since
+      // that derived value is declared after this component's early
+      // returns and can't have its own useEffect there without breaking
+      // the Rules of Hooks.
+      const rungentPos = v && v.lat !== null && v.lng !== null ? { lat: v.lat, lng: v.lng } : null;
+      const s = sampleRef.current;
+      const liveDistanceM = rungentPos && s ? haversineMeters({ lat: s.lat, lng: s.lng }, rungentPos) : null;
+      const combatActive = !!v?.jammer_triggered_at && liveDistanceM !== null && liveDistanceM <= ENGAGEMENT_RADIUS_M;
+      if (combatActive && !wasCombatActiveRef.current) {
+        wasCombatActiveRef.current = true;
+        playSfx("notice");
+        playVoice("contact");
+        setMusic("combat");
+      } else if (!combatActive) {
+        wasCombatActiveRef.current = false;
+      }
     };
     tick();
     const id = setInterval(tick, VIEW_POLL_MS);
@@ -193,7 +235,17 @@ export function TheSetupView({ onBack }: Props) {
     if (res.result === "hit" || res.result === "miss") {
       resolvedRef.current = true;
       setResolved(true);
+      if (res.result === "hit") {
+        playSfx("hit");
+        playVoice("down");
+        setMusic("resolved");
+      } else {
+        playSfx("escaped");
+        playVoice("escaped");
+        setMusic(null);
+      }
     }
+    if (type === "shoot") playSfx("fire");
     setResult({ ok: res.result === "hit", message: res.message });
   }
 
@@ -271,6 +323,16 @@ export function TheSetupView({ onBack }: Props) {
   }, []);
 
   const locked = lockProgress >= 1;
+
+  useEffect(() => {
+    if (locked && !wasLockedRef.current) {
+      wasLockedRef.current = true;
+      playSfx("lock");
+      playVoice("locked");
+    } else if (!locked) {
+      wasLockedRef.current = false;
+    }
+  }, [locked]);
 
   // ---------- landing ----------
   if (phase === "landing" || phase === "arming") {

@@ -5,6 +5,7 @@ import { CameraFeed } from "../ar/CameraFeed";
 import { ARScene } from "../ar/ARScene";
 import { CanvasBoundary } from "../ar/CanvasBoundary";
 import { HUD, DownBurst, type TakedownResult } from "../ar/HUD";
+import { playSfx, playVoice, setMusic } from "../ar/audio";
 import { getOrCreateAnonId } from "../lib/anonId";
 import {
   spawnSession,
@@ -59,6 +60,13 @@ export function TakedownView({ onBack }: Props) {
   const resolvedRef = useRef(false);
   const sampleRef = useRef(sample);
   const headingRef = useRef(0);
+  const wasInRangeRef = useRef(false);
+  const wasLockedRef = useRef(false);
+  const wasOccludedRef = useRef(false);
+
+  // Covers every exit path in one place, rather than wrapping every onBack
+  // call site individually.
+  useEffect(() => () => setMusic(null), []);
 
   useEffect(() => {
     rungentRef.current = rungent;
@@ -99,7 +107,11 @@ export function TakedownView({ onBack }: Props) {
       setResult(null);
       lockStartRef.current = null;
       catchStartRef.current = null;
+      wasInRangeRef.current = false;
+      wasLockedRef.current = false;
+      wasOccludedRef.current = false;
       setPhase("active");
+      setMusic("tracking");
     } catch (e: any) {
       setArmError(e.message ?? "Could not start — try again.");
       setPhase("landing");
@@ -116,6 +128,22 @@ export function TakedownView({ onBack }: Props) {
       const view = await fetchLiveRungent(session.session_id, sample.lat, sample.lng);
       if (!alive) return;
       setRungent(view);
+      if (view?.in_range && !wasInRangeRef.current) {
+        wasInRangeRef.current = true;
+        playSfx("notice");
+        playVoice("contact");
+        setMusic("combat");
+      } else if (!view?.in_range) {
+        wasInRangeRef.current = false;
+      }
+      const occluded = view?.state === "occluded";
+      if (occluded && !wasOccludedRef.current) {
+        wasOccludedRef.current = true;
+        playSfx("contact-lost");
+        playVoice("contact-lost");
+      } else if (!occluded) {
+        wasOccludedRef.current = false;
+      }
     };
     tick();
     const id = setInterval(tick, RUNGENT_POLL_MS);
@@ -173,7 +201,17 @@ export function TakedownView({ onBack }: Props) {
     if (res.result === "hit" || res.result === "miss") {
       resolvedRef.current = true;
       setResolved(true);
+      if (res.result === "hit") {
+        playSfx("hit");
+        playVoice("down");
+        setMusic("resolved");
+      } else {
+        playSfx("escaped");
+        playVoice("escaped");
+        setMusic(null);
+      }
     }
+    if (type === "shoot") playSfx("fire");
     setResult({ ok: res.result === "hit", message: res.message });
   }
 
@@ -253,6 +291,16 @@ export function TakedownView({ onBack }: Props) {
   }, []);
 
   const locked = lockProgress >= 1;
+
+  useEffect(() => {
+    if (locked && !wasLockedRef.current) {
+      wasLockedRef.current = true;
+      playSfx("lock");
+      playVoice("locked");
+    } else if (!locked) {
+      wasLockedRef.current = false;
+    }
+  }, [locked]);
 
   // ---------- landing ----------
   if (phase === "landing" || phase === "arming") {

@@ -5,6 +5,7 @@ import { CameraFeed } from "../ar/CameraFeed";
 import { ARScene } from "../ar/ARScene";
 import { CanvasBoundary } from "../ar/CanvasBoundary";
 import { HUD, DownBurst, type TakedownResult } from "../ar/HUD";
+import { playSfx, playVoice, setMusic } from "../ar/audio";
 import { getOrCreateAnonId } from "../lib/anonId";
 import {
   spawnSession,
@@ -70,6 +71,13 @@ export function StashView({ onBack }: Props) {
   const catchStartRef = useRef<number | null>(null);
   const resolvedRef = useRef(false);
   const sampleRef = useRef(sample);
+  const wasLockedRef = useRef(false);
+  const wasAbortedRef = useRef(false);
+  const wasEngageableRef = useRef(false);
+
+  // Covers every exit path in one place, rather than wrapping every onBack
+  // call site individually.
+  useEffect(() => () => setMusic(null), []);
 
   useEffect(() => {
     viewRef.current = view;
@@ -114,7 +122,11 @@ export function StashView({ onBack }: Props) {
       setEndReason(null);
       lockStartRef.current = null;
       catchStartRef.current = null;
+      wasLockedRef.current = false;
+      wasAbortedRef.current = false;
+      wasEngageableRef.current = false;
       setPhase("active");
+      setMusic("tracking");
     } catch (e: any) {
       setArmError(e.message ?? "Could not start — try again.");
       setPhase("landing");
@@ -129,6 +141,14 @@ export function StashView({ onBack }: Props) {
       const v = await fetchStashView(session.session_id, sample.lat, sample.lng);
       if (!alive) return;
       setView(v);
+      const aborted = v?.contest_state === "aborted";
+      if (aborted && !wasAbortedRef.current) {
+        wasAbortedRef.current = true;
+        playSfx("contact-lost");
+        playVoice("contact-lost");
+      } else if (!aborted) {
+        wasAbortedRef.current = false;
+      }
     };
     tick();
     const id = setInterval(tick, VIEW_POLL_MS);
@@ -181,7 +201,11 @@ export function StashView({ onBack }: Props) {
       resolvedRef.current = true;
       setResolved(true);
       setEndReason("resolved");
+      playSfx("hit");
+      playVoice("down");
+      setMusic("resolved");
     }
+    if (type === "shoot") playSfx("fire");
     setResult({ ok: res.result === "defended" || res.result === "recovered", message: res.message });
   }
 
@@ -262,6 +286,14 @@ export function StashView({ onBack }: Props) {
       // Shooting is live during the defense window AND the recovery chase
       // (item_state='in_transit') — not just while contest_state='committed'.
       const engageable = v?.contest_state === "committed" || v?.item_state === "in_transit";
+      if (engageable && !wasEngageableRef.current) {
+        wasEngageableRef.current = true;
+        playSfx("notice");
+        playVoice("contact");
+        setMusic("combat");
+      } else if (!engageable) {
+        wasEngageableRef.current = false;
+      }
       const inLockRange = engageable && v?.lat !== null && aimed;
 
       if (!inLockRange) {
@@ -276,6 +308,16 @@ export function StashView({ onBack }: Props) {
   }, []);
 
   const locked = lockProgress >= 1;
+
+  useEffect(() => {
+    if (locked && !wasLockedRef.current) {
+      wasLockedRef.current = true;
+      playSfx("lock");
+      playVoice("locked");
+    } else if (!locked) {
+      wasLockedRef.current = false;
+    }
+  }, [locked]);
 
   // ---------- landing ----------
   if (phase === "landing" || phase === "arming") {

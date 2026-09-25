@@ -272,8 +272,13 @@ const S: Record<string, React.CSSProperties> = {
   },
   speech: {
     position: "absolute",
-    // clears the minimap and calibration panel stacked in the bottom-left
-    bottom: 345,
+    // Anchored just below the reticle's own footprint (~50%+70px), not a
+    // fixed bottom offset — the old bottom:345 was tuned for the deployer/
+    // hunter flow's HunterView.tsx, which stacks a minimap+calibration panel
+    // at the bottom; none of the scenario combat views do (Minimap only
+    // shows pre-AR, swapped out entirely once in range), so that offset
+    // just drifted onto the vertically-centered reticle on shorter viewports.
+    top: "calc(50% + 70px)",
     pointerEvents: "auto",
     left: 20,
     right: 20,
