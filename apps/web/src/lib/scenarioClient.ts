@@ -10,6 +10,33 @@ import { supabase } from "./supabase";
 
 const SCENARIO_API_URL = (import.meta.env.VITE_SCENARIO_API_URL as string | undefined) ?? "/scenario-api";
 
+/**
+ * Scenario 6's "Preview walking route" button — a real, street-snapped
+ * route computed server-side (same computeRouteGoogle call /spawn itself
+ * uses). Not a client-side Google Routes API call: that endpoint sends no
+ * CORS headers, and the client-restricted Maps key can't satisfy its own
+ * referrer restriction through a dev proxy hop (the browser's Referer
+ * header doesn't survive it), so the server is the only place this can
+ * reliably run — in dev and in production alike.
+ */
+export async function previewRoute(
+  start: { lat: number; lng: number },
+  end: { lat: number; lng: number }
+): Promise<{ polyline: Array<{ lat: number; lng: number }>; lengthM: number } | null> {
+  try {
+    const res = await fetch(`${SCENARIO_API_URL}/preview-route`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ start_lat: start.lat, start_lng: start.lng, end_lat: end.lat, end_lng: end.lng }),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return { polyline: json.polyline, lengthM: json.length_m };
+  } catch {
+    return null;
+  }
+}
+
 export interface SpawnResponse {
   session_id: string;
   ends_at: string;
@@ -48,7 +75,10 @@ export async function spawnSession(
   originLng: number,
   scenario: ScenarioId,
   itemPlacement?: ItemPlacement,
-  setupItem?: SetupItem
+  setupItem?: SetupItem,
+  /** through_its_eyes only: an explicit end point, routed A->B via Google's
+   * real walking directions instead of the random-bearing spawn search. */
+  destination?: { lat: number; lng: number }
 ): Promise<SpawnResponse> {
   const res = await fetch(`${SCENARIO_API_URL}/spawn`, {
     method: "POST",
@@ -64,6 +94,7 @@ export async function spawnSession(
       ...(setupItem
         ? { item_type: setupItem.type, item_price: setupItem.price, owner_wallet: setupItem.ownerWallet }
         : {}),
+      ...(destination ? { dest_lat: destination.lat, dest_lng: destination.lng } : {}),
     }),
   });
   const json = await res.json();

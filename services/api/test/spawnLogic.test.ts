@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { haversineMeters } from "@rundown/shared";
-import { projectPoint, closestDistanceToPolyline, findSpawnRoute } from "../src/spawnLogic";
+import { projectPoint, closestDistanceToPolyline, findSpawnRoute, findDirectRoute } from "../src/spawnLogic";
 
 const ORIGIN = { lat: 50.6404, lng: 13.8245 }; // Teplice, CZ
 
@@ -74,5 +74,24 @@ describe("findSpawnRoute", () => {
       lengthM: 400,
     }));
     expect(result.fallbackUsed).toBe(true);
+  });
+});
+
+describe("findDirectRoute", () => {
+  const START = { lat: 50.64, lng: 13.82 };
+  const END = { lat: 50.645, lng: 13.83 };
+
+  it("uses the computed route directly, with no proximity check", async () => {
+    const computed = { polyline: [START, { lat: 50.6425, lng: 13.825 }, END], lengthM: 900 };
+    const result = await findDirectRoute(START, END, async () => computed);
+    expect(result.fallbackUsed).toBe(false);
+    expect(result.polyline).toEqual(computed.polyline);
+  });
+
+  it("falls back to a straight line between exactly start and end when routing fails", async () => {
+    const result = await findDirectRoute(START, END, async () => null);
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.notice).toBeTruthy();
+    expect(result.polyline).toEqual([START, END]);
   });
 });

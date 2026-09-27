@@ -404,7 +404,12 @@ begin
     r.pov_narration
   from (select 1) as _dummy
   left join lateral (
-    select lat, lng, recorded_at from hunter_track
+    -- hunter_track.lat/lng must be qualified: the function's own OUT
+    -- parameters (returns table(lat, lng, ...)) are plpgsql variables
+    -- visible in this scope too, so bare `lat`/`lng` here is ambiguous
+    -- between the OUT param and the column (Postgres: "column reference
+    -- \"lat\" is ambiguous").
+    select hunter_track.lat, hunter_track.lng, hunter_track.recorded_at from hunter_track
     where session_id = p_session_id
     order by recorded_at desc
     limit 1

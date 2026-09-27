@@ -7,3 +7,5 @@ allowBuilds:
   esbuild: true
   keccak: true
   secp256k1: true
+patchedDependencies:
+  3d-tiles-renderer: patches/3d-tiles-renderer.patch

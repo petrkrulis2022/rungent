@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  3d-tiles-renderer: 0a28732474e1312f39ca51be35e1088d65892f680395c25ba72927289f45619f
+
 importers:
 
   .: {}
@@ -12,7 +15,7 @@ importers:
     dependencies:
       3d-tiles-renderer:
         specifier: ^0.5.3
-        version: 0.5.3(@react-three/fiber@9.6.1(@types/react@19.2.17)(immer@10.0.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0)
+        version: 0.5.3(patch_hash=0a28732474e1312f39ca51be35e1088d65892f680395c25ba72927289f45619f)(@react-three/fiber@9.6.1(@types/react@19.2.17)(immer@10.0.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0)
       '@react-three/drei':
         specifier: ^9.114.0
         version: 9.122.0(@react-three/fiber@9.6.1(@types/react@19.2.17)(immer@10.0.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0))(@types/react@19.2.17)(@types/three@0.169.0)(immer@10.0.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0)(use-sync-external-store@1.6.0(react@19.2.8))
@@ -4832,7 +4835,7 @@ packages:
 
 snapshots:
 
-  3d-tiles-renderer@0.5.3(@react-three/fiber@9.6.1(@types/react@19.2.17)(immer@10.0.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0):
+  3d-tiles-renderer@0.5.3(patch_hash=0a28732474e1312f39ca51be35e1088d65892f680395c25ba72927289f45619f)(@react-three/fiber@9.6.1(@types/react@19.2.17)(immer@10.0.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.169.0):
     dependencies:
       '@mapbox/vector-tile': 2.0.5
       pbf: 4.0.2

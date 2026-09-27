@@ -1,0 +1,27 @@
+diff --git a/build/plugins-RoDI5SD7.js b/build/plugins-RoDI5SD7.js
+index 8302bf746f139717d044053dc8c82a4d2a159356..076c8a989983281e40ff871958353546a0330519 100644
+--- a/build/plugins-RoDI5SD7.js
++++ b/build/plugins-RoDI5SD7.js
+@@ -36,9 +36,21 @@ var i = class {
+ 	async fetch(e, t) {
+ 		this.sessionToken === null && this.isMapTilesSession && this.refreshToken(t), await this._tokenRefreshPromise, this._authHostname === null && (this._authHostname = new URL(this.authURL).host);
+ 		let n = new URL(e), r = n.host === this._authHostname;
++		// Photorealistic 3D Tiles doesn't use the createSession POST flow at
++		// all (Google's own docs: session tokens are for 2D/Street View
++		// tiles, not 3D) - instead Google embeds a session token directly in
++		// the content URI of first-level child tiles returned from root.json.
++		// Deeper (second-level+) child URIs come back with no query string
++		// at all, expecting the CLIENT to have remembered and reattached
++		// that same token. Nothing here ever captured it, so any tile
++		// beyond the first level got fetched with only ?key= and no
++		// ?session=, which Google's server rejects with 400.
++		if (r && this.sessionToken === null && n.searchParams.has("session")) {
++			this.sessionToken = n.searchParams.get("session");
++		}
+ 		r && (n.searchParams.set("key", this.apiToken), this.sessionToken && n.searchParams.set("session", this.sessionToken));
+ 		let i = await fetch(n, t);
+-		return r && i.status >= 400 && i.status <= 499 && this.autoRefreshToken && (await this.refreshToken(t), this.sessionToken && n.searchParams.set("session", this.sessionToken), i = await fetch(n, t)), this.sessionToken === null && !this.isMapTilesSession ? i.json().then((e) => (this.sessionToken = s(e), e)) : i;
++		return r && i.status >= 400 && i.status <= 499 && this.autoRefreshToken && (await this.refreshToken(t), this.sessionToken && n.searchParams.set("session", this.sessionToken), i = await fetch(n, t)), this.sessionToken === null && !this.isMapTilesSession && this.sessionOptions ? i.json().then((e) => (this.sessionToken = s(e), e)) : i;
+ 	}
+ 	refreshToken(e) {
+ 		if (this._tokenRefreshPromise === null) {

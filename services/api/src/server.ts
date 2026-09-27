@@ -16,7 +16,7 @@ import {
   SETUP_POT_CREDIT_USDC_AMOUNT,
   TIER1_DAILY_LIMIT,
 } from "@rundown/shared";
-import { findSpawnRoute, computeRouteGoogle, type ComputedRoute } from "./spawnLogic.js";
+import { findSpawnRoute, findDirectRoute, computeRouteGoogle, type ComputedRoute } from "./spawnLogic.js";
 import { findInterceptRoute } from "./interceptLogic.js";
 import { findApproachRoute } from "./stashLogic.js";
 import { findBurnRoute } from "./burnLogic.js";
@@ -71,8 +71,20 @@ async function handleSpawn(req: IncomingMessage, res: ServerResponse) {
     return sendJson(res, 400, { error: "Malformed JSON body" });
   }
 
-  const { user_id, origin_lat, origin_lng, scenario, item_mode, item_lat, item_lng, item_type, item_price, owner_wallet } =
-    body ?? {};
+  const {
+    user_id,
+    origin_lat,
+    origin_lng,
+    scenario,
+    item_mode,
+    item_lat,
+    item_lng,
+    item_type,
+    item_price,
+    owner_wallet,
+    dest_lat,
+    dest_lng,
+  } = body ?? {};
   if (
     typeof user_id !== "string" ||
     typeof origin_lat !== "number" ||
@@ -84,6 +96,22 @@ async function handleSpawn(req: IncomingMessage, res: ServerResponse) {
     });
   }
   const scenarioId = scenario as SpawnableScenario;
+
+  // Scenario 6 (Through Its Eyes) desk mode: an explicit start+end lets the
+  // route go directly A->B via Google's real walking directions, instead of
+  // findSpawnRoute's random-bearing search for a route that merely passes
+  // near a single point. Optional and through_its_eyes-only — every other
+  // scenario's spawn behavior is unchanged.
+  let destination: { lat: number; lng: number } | null = null;
+  if (dest_lat !== undefined || dest_lng !== undefined) {
+    if (typeof dest_lat !== "number" || typeof dest_lng !== "number") {
+      return sendJson(res, 400, { error: "dest_lat/dest_lng must both be numbers when either is provided" });
+    }
+    if (scenarioId !== "through_its_eyes") {
+      return sendJson(res, 400, { error: "dest_lat/dest_lng is only supported for scenario: through_its_eyes" });
+    }
+    destination = { lat: dest_lat, lng: dest_lng };
+  }
 
   let itemMode: ItemMode | null = null;
   let itemLat: number | null = null;
@@ -142,7 +170,9 @@ async function handleSpawn(req: IncomingMessage, res: ServerResponse) {
         ? await findApproachRoute(target, computeRoute)
         : scenarioId === "burn"
           ? await findBurnRoute(origin, computeRoute)
-          : await findSpawnRoute(origin, computeRoute);
+          : destination
+            ? await findDirectRoute(origin, destination, computeRoute)
+            : await findSpawnRoute(origin, computeRoute);
   const route = buildRoute(polyline);
   const spawnSample = sampleRoute(route, 0);
 
@@ -557,6 +587,42 @@ async function handleConsumeTileBudget(_req: IncomingMessage, res: ServerRespons
   return sendJson(res, 200, { ok: true });
 }
 
+/**
+ * Scenario 6's "Preview walking route" button. Runs server-side rather than
+ * calling Google directly from the browser: the Routes API sends no CORS
+ * headers, and the client-restricted Maps key (correctly locked to this
+ * app's own origin for the calls it does make directly, like Street View
+ * and Maps JS) has no way to satisfy that from a proxied request anyway
+ * (the browser's Referer header doesn't survive a server-side proxy hop).
+ * Reuses the exact same computeRouteGoogle call /spawn itself uses, so the
+ * preview and the real route are computed identically.
+ */
+async function handlePreviewRoute(req: IncomingMessage, res: ServerResponse) {
+  let body: any;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    return sendJson(res, 400, { error: "Malformed JSON body" });
+  }
+  const { start_lat, start_lng, end_lat, end_lng } = body ?? {};
+  if (
+    typeof start_lat !== "number" ||
+    typeof start_lng !== "number" ||
+    typeof end_lat !== "number" ||
+    typeof end_lng !== "number"
+  ) {
+    return sendJson(res, 400, { error: "Expected { start_lat, start_lng, end_lat, end_lng: number }" });
+  }
+  if (!MAPS_KEY) {
+    return sendJson(res, 502, { error: "Routing unavailable (no server key configured)" });
+  }
+  const computed = await computeRouteGoogle({ lat: start_lat, lng: start_lng }, { lat: end_lat, lng: end_lng }, MAPS_KEY);
+  if (!computed) {
+    return sendJson(res, 502, { error: "Routing unavailable for these points" });
+  }
+  return sendJson(res, 200, { polyline: computed.polyline, length_m: computed.lengthM });
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return sendJson(res, 200, {});
   if (req.method === "GET" && req.url === "/health") return sendJson(res, 200, { ok: true });
@@ -616,6 +682,16 @@ const server = http.createServer(async (req, res) => {
       await handleConsumeTileBudget(req, res);
     } catch (e: any) {
       console.error("[api] /tile-budget/consume error", e);
+      sendJson(res, 500, { error: e?.message ?? String(e) });
+    }
+    return;
+  }
+
+  if (req.method === "POST" && req.url === "/preview-route") {
+    try {
+      await handlePreviewRoute(req, res);
+    } catch (e: any) {
+      console.error("[api] /preview-route error", e);
       sendJson(res, 500, { error: e?.message ?? String(e) });
     }
     return;

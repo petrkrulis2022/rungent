@@ -185,3 +185,29 @@ export async function findSpawnRoute(
     notice: "Limited routing here — using a simplified path.",
   };
 }
+
+/**
+ * A direct start→end walking route with no proximity search — for
+ * Scenario 6 (Through Its Eyes) when the caller supplies an explicit start
+ * and end point, rather than findSpawnRoute's random-bearing search for a
+ * route that merely happens to pass near a single origin. The straight-line
+ * fallback here is between exactly those two chosen points (never a
+ * randomly projected pair), used only if Google's Routes API fails
+ * outright — real routing (street-snapped, not through building
+ * footprints) is the whole point of this path existing.
+ */
+export async function findDirectRoute(
+  start: LatLng,
+  end: LatLng,
+  computeRoute: RouteComputer
+): Promise<SpawnRouteResult> {
+  const computed = await computeRoute(start, end);
+  if (computed && computed.polyline.length >= 2) {
+    return { polyline: computed.polyline, fallbackUsed: false };
+  }
+  return {
+    polyline: [start, end],
+    fallbackUsed: true,
+    notice: "Limited routing here — using a simplified path.",
+  };
+}

@@ -88,8 +88,11 @@ export const SETUP_POT_CREDIT_USDC_AMOUNT = "0.5"; // placeholder; item owner's 
 // --- POV coverage tiers (Scenario 6, tiers 1 & 2) ---
 export const TIER1_DAILY_LIMIT = 1000; // sessions/day, conservative vs. the 1,000 free tile-API events/month
 export const TIER1_POV_MAX_DURATION_S = 120; // tier 1 self-caps shorter than the global session ceiling
-export const POV_CAMERA_HEIGHT_M = 4; // tier 1's own camera rig, distinct from tier 3's SpectatorScene constants
-export const POV_CAMERA_BEHIND_M = 3;
+// Strict over-the-shoulder chase framing, distinct from tier 3's SpectatorScene
+// constants. Roughly head height and close behind, not the aerial/drone
+// distance an "always-good-quality-tiles" framing would use.
+export const POV_CAMERA_HEIGHT_M = 1.85;
+export const POV_CAMERA_BEHIND_M = 2.0;
 
 // --- POV decision narration (Scenario 6, §7.5 — through_its_eyes only) ---
 export const POV_BRAIN_INTERVAL_S = 20; // periodic, not event-triggered — no "notice" event exists in this scenario

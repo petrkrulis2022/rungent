@@ -67,3 +67,15 @@ Everything else in the Ship Kit (Replit, OneSignal, Noise, Layers, Stripe web-to
 - Decide RevenueCat product shape: one non-consumable one-time unlock (simplest) vs. a subscription.
 - Write `services/api/Dockerfile` (repo-root build context, pnpm workspace install).
 - `apps/web/src/lib/povCoverage.ts`'s `isTier1Eligible` needs a fourth condition (`hasEntitlement`) once the purchase gate goes in.
+- **Pick which prize category to target** (Gaming is the obvious fit for an AR scavenger hunt — no decision recorded yet) — see §7 below on why this matters for both the submission form and the video.
+
+## 7. Judging & submission requirements (from RevenueCat's own "How We Judge Shipaton" post)
+
+Source: https://www.shipaton.com/blog/how-we-judge-shipaton
+
+- **Intake filtering happens before judging** — a lot of submissions get filtered out here for missing basics: App Store link, valid bundle ID, completed required fields, a video, and marketing materials (icon, screenshots). The RevenueCat SDK being **integrated correctly** is also checked at this stage — treat it as a pass/fail gate, not just a scored dimension.
+- **Scoring is category-specific**, 1-5 per category, tied to whichever prize category(ies) the submission targets — there's no single generic rubric across all categories.
+- **Don't over-target categories.** Explicit advice: "don't try to jam your app into every prize category. Focus on the ones where your app makes the most sense." Only answer the category-specific questions for prizes actually being targeted — unanswered questions exclude the entry from that judging pool, so leaving a category's questions blank is a real way to opt out cleanly rather than a mistake to avoid.
+- **What judges are required to do, at minimum**: read the full written description, watch at least 2 minutes of the video, and review screenshots. Downloading and testing the actual app is *encouraged*, not guaranteed for every entry — so the description/video/screenshots have to carry the case on their own, the judge may never touch the app itself.
+- **Video's first two minutes must state**: (1) what the app is about, (2) the app in actual use, (3) how and why it's targeting the specific prize categories chosen. This is the single most concrete, actionable requirement here — script the demo video around exactly these three beats, in this order, inside the first two minutes.
+- **Final-round accuracy check**: at least one RevenueCat developer advocate downloads the real app to confirm it matches what the video shows. Whatever the video demonstrates has to be genuinely true of the shipped build — no video-only flourishes that don't exist in the real app.
