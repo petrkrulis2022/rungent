@@ -15,7 +15,7 @@ import {
 } from "@rundown/shared";
 import { advanceIntercept, hasEscaped, tickLockState } from "./takedownPolicy.js";
 import { findApproachRoute, isDetected } from "./stashLogic.js";
-import { projectPoint, computeRouteGoogle, type RouteComputer } from "./spawnLogic.js";
+import { projectPoint, computeRouteGoogle, attachElevation, type RouteComputer } from "./spawnLogic.js";
 import ws from "ws";
 
 // Node < 22 has no native WebSocket; @supabase realtime needs one at client
@@ -42,10 +42,11 @@ const TICK_MS = 1000;
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
+const MAPS_KEY = process.env.GOOGLE_MAPS_SERVER_KEY ?? "";
+
 function computeRouteViaEnv(): RouteComputer {
-  const key = process.env.GOOGLE_MAPS_SERVER_KEY;
-  if (!key) return async () => null;
-  return (from, to) => computeRouteGoogle(from, to, key);
+  if (!MAPS_KEY) return async () => null;
+  return (from, to) => computeRouteGoogle(from, to, MAPS_KEY);
 }
 
 export async function runStashSession(sessionId: string): Promise<void> {
@@ -189,7 +190,7 @@ export async function runStashSession(sessionId: string): Promise<void> {
         const fleeBearing = Math.random() * 360;
         const fleeTo = projectPoint({ lat: state.lat, lng: state.lng }, STASH_FLEE_DISTANCE_M, fleeBearing);
         const fled = await findApproachRoute(fleeTo, computeRoute).catch(() => null);
-        route = buildRoute(fled?.polyline ?? [{ lat: state.lat, lng: state.lng }, fleeTo]);
+        route = buildRoute(await attachElevation(fled?.polyline ?? [{ lat: state.lat, lng: state.lng }, fleeTo], MAPS_KEY));
         state = sampleAsState(route, 0);
         contestState = "resolved"; // ar_item.state now drives the loop, not contest_state
         // Fresh chase, fresh lock/collide accounting — a defense-phase lock
@@ -219,7 +220,7 @@ export async function runStashSession(sessionId: string): Promise<void> {
         const bearing = Math.random() * 360;
         const to = projectPoint({ lat: state.lat, lng: state.lng }, STASH_FLEE_DISTANCE_M, bearing);
         const fled = await findApproachRoute(to, computeRoute).catch(() => null);
-        route = buildRoute(fled?.polyline ?? [{ lat: state.lat, lng: state.lng }, to]);
+        route = buildRoute(await attachElevation(fled?.polyline ?? [{ lat: state.lat, lng: state.lng }, to], MAPS_KEY));
         state = sampleAsState(route, 0);
       }
 
@@ -274,7 +275,7 @@ export async function runStashSession(sessionId: string): Promise<void> {
           const awayBearing = Math.random() * 360;
           const reroute = projectPoint(target, STASH_FLEE_DISTANCE_M, awayBearing);
           const fresh = await findApproachRoute(reroute, computeRoute).catch(() => null);
-          route = buildRoute(fresh?.polyline ?? [{ lat: state.lat, lng: state.lng }, reroute]);
+          route = buildRoute(await attachElevation(fresh?.polyline ?? [{ lat: state.lat, lng: state.lng }, reroute], MAPS_KEY));
           state = sampleAsState(route, 0);
           contestState = "aborted";
         }
@@ -291,7 +292,7 @@ export async function runStashSession(sessionId: string): Promise<void> {
       // (it moved — CARRIED — or this was an abort reroute): plan a fresh
       // leg toward wherever the target is now.
       const fresh = await findApproachRoute(target, computeRoute).catch(() => null);
-      route = buildRoute(fresh?.polyline ?? [{ lat: state.lat, lng: state.lng }, target]);
+      route = buildRoute(await attachElevation(fresh?.polyline ?? [{ lat: state.lat, lng: state.lng }, target], MAPS_KEY));
       state = sampleAsState(route, 0);
       if (contestState === "aborted") contestState = "approaching";
     }

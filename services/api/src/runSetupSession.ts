@@ -16,7 +16,7 @@ import { advanceIntercept, hasEscaped, tickLockState } from "./takedownPolicy.js
 import { toMicros, fromMicros, computeRake, evaluateBuy } from "./setupLogic.js";
 import { think as setupThink } from "./setupBrain.js";
 import { sendUsdc } from "./payout.js";
-import { projectPoint } from "./spawnLogic.js";
+import { projectPoint, computeRouteGoogle, routeBetween, attachElevation, type RouteComputer } from "./spawnLogic.js";
 import ws from "ws";
 
 // Node < 22 has no native WebSocket; @supabase realtime needs one at client
@@ -45,6 +45,12 @@ if (!(globalThis as any).WebSocket) (globalThis as any).WebSocket = ws as unknow
 const TICK_MS = 1000;
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+const MAPS_KEY = process.env.GOOGLE_MAPS_SERVER_KEY ?? "";
+
+function computeRouteViaEnv(): RouteComputer {
+  if (!MAPS_KEY) return async () => null;
+  return (from, to) => computeRouteGoogle(from, to, MAPS_KEY);
+}
 
 function sampleAsState(route: CommittedRoute, progressM: number, mode: "walk" | "run" = "walk"): SimState {
   const s = sampleRoute(route, progressM);
@@ -67,6 +73,7 @@ export async function runSetupSession(sessionId: string): Promise<void> {
   if (instanceErr || !instance0) throw new Error(`rungent_instance not found for session ${sessionId}`);
 
   const itemLocation: LatLng = { lat: item.lat, lng: item.lng };
+  const computeRoute = computeRouteViaEnv();
 
   let route: CommittedRoute = buildRoute(instance0.route_polyline);
   let state: SimState = sampleAsState(route, instance0.route_progress_m ?? 0, "walk");
@@ -207,7 +214,8 @@ export async function runSetupSession(sessionId: string): Promise<void> {
       // facing. No movement this tick (it just teleported onto a new
       // committed route at progress 0, which already IS its current spot).
       const continueDest = projectPoint({ lat: state.lat, lng: state.lng }, SETUP_CONTINUE_DISTANCE_M, state.headingDeg);
-      route = buildRoute([{ lat: state.lat, lng: state.lng }, continueDest]);
+      const continued = await routeBetween({ lat: state.lat, lng: state.lng }, continueDest, computeRoute);
+      route = buildRoute(await attachElevation(continued.polyline, MAPS_KEY));
       state = sampleAsState(route, 0, onBike ? "run" : "walk");
     } else {
       const jammedNow = jammedUntilMs !== null && Date.now() < jammedUntilMs;

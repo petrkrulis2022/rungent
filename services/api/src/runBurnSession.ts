@@ -9,13 +9,14 @@ import {
   SPEED_RUN_MS,
   BURN_BRAIN_INTERVAL_S,
   HIDE_DURATION_S,
+  BURN_MIN_EXPOSURE_S,
   FEINT_DURATION_TICKS,
 } from "@rundown/shared";
 import { advanceIntercept, hasEscaped, tickLockState } from "./takedownPolicy.js";
 import { findBurnRoute, pickReemergeBearing, type BurnIntent } from "./burnLogic.js";
 import { think } from "./burnBrain.js";
 import { bearingDeg } from "./bearingMath.js";
-import { projectPoint } from "./spawnLogic.js";
+import { projectPoint, computeRouteGoogle, routeBetween, attachElevation, type RouteComputer } from "./spawnLogic.js";
 import ws from "ws";
 
 // Node < 22 has no native WebSocket; @supabase realtime needs one at client
@@ -48,6 +49,12 @@ const DECOY_BEARING_OFFSET_MIN_DEG = 90;
 const DECOY_BEARING_OFFSET_SPAN_DEG = 90; // offset drawn from [90, 180) either side
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+const MAPS_KEY = process.env.GOOGLE_MAPS_SERVER_KEY ?? "";
+
+function computeRouteViaEnv(): RouteComputer {
+  if (!MAPS_KEY) return async () => null;
+  return (from, to) => computeRouteGoogle(from, to, MAPS_KEY);
+}
 
 function modeSpeed(mode: "walk" | "run"): number {
   return mode === "run" ? SPEED_RUN_MS : SPEED_WALK_MS;
@@ -72,10 +79,17 @@ export async function runBurnSession(sessionId: string): Promise<void> {
     .single();
   if (instanceErr || !instance0) throw new Error(`rungent_instance not found for session ${sessionId}`);
 
+  const computeRoute = computeRouteViaEnv();
+
   let route: CommittedRoute = buildRoute(instance0.route_polyline);
   let state: SimState = sampleAsState(route, instance0.route_progress_m ?? 0, "walk");
   let restingMode: "walk" | "run" = "walk";
   let glanced: boolean = instance0.glanced ?? false;
+  // When this notice happened, for BURN_MIN_EXPOSURE_S gating below. Not
+  // persisted across restarts — a session that resumes already-glanced (rare:
+  // only on a mid-encounter server restart) gets treated as its exposure
+  // window already having elapsed, rather than inventing a fresh one.
+  let glancedAtMs: number | null = glanced ? 0 : null;
   let lockMs = instance0.lock_ms ?? 0;
   let collideMs = instance0.collide_ms ?? 0;
   const pingEmitterId: string = instance0.ping_emitter_id;
@@ -182,7 +196,8 @@ export async function runBurnSession(sessionId: string): Promise<void> {
       const hunterBearing = player ? bearingDeg({ lat: state.lat, lng: state.lng }, player) : Math.random() * 360;
       const reemergeBearing = pickReemergeBearing(hunterBearing);
       const reemergeDest = projectPoint({ lat: state.lat, lng: state.lng }, DECOY_LEG_M, reemergeBearing);
-      route = buildRoute([{ lat: state.lat, lng: state.lng }, reemergeDest]);
+      const reemerged = await routeBetween({ lat: state.lat, lng: state.lng }, reemergeDest, computeRoute);
+      route = buildRoute(await attachElevation(reemerged.polyline, MAPS_KEY));
       state = sampleAsState(route, 0, "walk");
       hideUntilMs = null;
       restingMode = "walk";
@@ -198,6 +213,7 @@ export async function runBurnSession(sessionId: string): Promise<void> {
     let justSpotted = false;
     if (!glanced && player && haversineMeters(state, player) <= AWARENESS_RADIUS_M) {
       glanced = true;
+      glancedAtMs = Date.now();
       justSpotted = true;
       headingOverride = bearingDeg(state, player);
     }
@@ -226,23 +242,37 @@ export async function runBurnSession(sessionId: string): Promise<void> {
     // One-shot intent triggers — only when the brain has actually produced a
     // NEW intent since the last one we acted on.
     if (intent.current !== intent.lastExecuted) {
-      if (intent.current === "hide") {
-        hideUntilMs = Date.now() + HIDE_DURATION_S * 1000;
-        decoy = null;
-      } else if (intent.current === "feint") {
-        feintTicksRemaining = FEINT_DURATION_TICKS;
-      } else if (intent.current === "deploy_decoy" && !decoy) {
-        const offset = DECOY_BEARING_OFFSET_MIN_DEG + Math.random() * DECOY_BEARING_OFFSET_SPAN_DEG;
-        const sign = Math.random() < 0.5 ? 1 : -1;
-        const decoyBearing = (state.headingDeg + sign * offset + 360) % 360;
-        const decoyDest = projectPoint({ lat: state.lat, lng: state.lng }, DECOY_LEG_M, decoyBearing);
-        const decoyRoute = buildRoute([{ lat: state.lat, lng: state.lng }, decoyDest]);
-        decoy = { emitterId: randomUUID(), route: decoyRoute, state: sampleAsState(decoyRoute, 0, "walk") };
-        restingMode = "run"; // the spec's own tell: the real one shows running once a decoy is out
-      } else if (intent.current === "switch_mode") {
-        restingMode = restingMode === "run" ? "walk" : "run";
+      // BURN_MIN_EXPOSURE_S guarantees a fair first look: the strategy
+      // layer's first decision fires on the very same tick as notice (see
+      // justSpotted above), so an immediate "hide" could otherwise cut a
+      // hunter's very first sighting down to a single poll tick. If the
+      // window hasn't elapsed yet, veto a "hide" decision for now without
+      // marking lastExecuted — the same pending "hide" is simply retried on
+      // every subsequent tick until the gate opens, rather than being
+      // dropped. Every other intent is unaffected by this gate.
+      const sinceGlancedMs = glancedAtMs !== null ? Date.now() - glancedAtMs : Infinity;
+      const hideVetoed = intent.current === "hide" && sinceGlancedMs < BURN_MIN_EXPOSURE_S * 1000;
+
+      if (!hideVetoed) {
+        if (intent.current === "hide") {
+          hideUntilMs = Date.now() + HIDE_DURATION_S * 1000;
+          decoy = null;
+        } else if (intent.current === "feint") {
+          feintTicksRemaining = FEINT_DURATION_TICKS;
+        } else if (intent.current === "deploy_decoy" && !decoy) {
+          const offset = DECOY_BEARING_OFFSET_MIN_DEG + Math.random() * DECOY_BEARING_OFFSET_SPAN_DEG;
+          const sign = Math.random() < 0.5 ? 1 : -1;
+          const decoyBearing = (state.headingDeg + sign * offset + 360) % 360;
+          const decoyDest = projectPoint({ lat: state.lat, lng: state.lng }, DECOY_LEG_M, decoyBearing);
+          const decoyRouted = await routeBetween({ lat: state.lat, lng: state.lng }, decoyDest, computeRoute);
+          const decoyRoute = buildRoute(await attachElevation(decoyRouted.polyline, MAPS_KEY));
+          decoy = { emitterId: randomUUID(), route: decoyRoute, state: sampleAsState(decoyRoute, 0, "walk") };
+          restingMode = "run"; // the spec's own tell: the real one shows running once a decoy is out
+        } else if (intent.current === "switch_mode") {
+          restingMode = restingMode === "run" ? "walk" : "run";
+        }
+        intent.lastExecuted = intent.current;
       }
-      intent.lastExecuted = intent.current;
     }
 
     // Movement — skipped on the exact tick hide was just (re)triggered above.

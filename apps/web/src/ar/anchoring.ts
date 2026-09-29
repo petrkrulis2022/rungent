@@ -35,11 +35,12 @@ export function geoToScene(
   const x = east;
   const z = -north;
   // Only trust an altitude difference when both ends genuinely have one.
-  // Routes are stored without elevation, so the Rungent's altitude reads 0
-  // while a phone reports a real one -- subtracting the two buries the figure
-  // hundreds of metres underground. Treating an unknown altitude as the
-  // hunter's own ground level keeps it standing on the street until real
-  // elevation data exists.
+  // Both the route (spawnLogic.ts's attachElevation) and the hunter
+  // (groundElevation.ts) are now backed by real elevation-API lookups, but
+  // each degrades to 0 on a failed/not-yet-resolved fetch -- subtracting a
+  // real value against a stale 0 would bury the figure underground or send
+  // it flying. Treating an unknown altitude as the hunter's own ground level
+  // keeps it standing on the street through that gap instead.
   const targetAlt = target.alt;
   const hunterAlt = hunter.alt;
   const bothKnown =

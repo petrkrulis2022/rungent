@@ -16,7 +16,7 @@ import {
   SETUP_POT_CREDIT_USDC_AMOUNT,
   TIER1_DAILY_LIMIT,
 } from "@rundown/shared";
-import { findSpawnRoute, findDirectRoute, computeRouteGoogle, type ComputedRoute } from "./spawnLogic.js";
+import { findSpawnRoute, findDirectRoute, computeRouteGoogle, attachElevation, type ComputedRoute } from "./spawnLogic.js";
 import { findInterceptRoute } from "./interceptLogic.js";
 import { findApproachRoute } from "./stashLogic.js";
 import { findBurnRoute } from "./burnLogic.js";
@@ -173,7 +173,8 @@ async function handleSpawn(req: IncomingMessage, res: ServerResponse) {
           : destination
             ? await findDirectRoute(origin, destination, computeRoute)
             : await findSpawnRoute(origin, computeRoute);
-  const route = buildRoute(polyline);
+  const elevatedPolyline = await attachElevation(polyline, MAPS_KEY ?? "");
+  const route = buildRoute(elevatedPolyline);
   const spawnSample = sampleRoute(route, 0);
 
   const startedAt = new Date();
@@ -202,7 +203,7 @@ async function handleSpawn(req: IncomingMessage, res: ServerResponse) {
     true_lat: spawnSample.lat,
     true_lng: spawnSample.lng,
     true_alt: spawnSample.alt,
-    route_polyline: polyline,
+    route_polyline: elevatedPolyline,
     route_length_m: route.totalLengthM,
     route_progress_m: 0,
     route_direction: 1,

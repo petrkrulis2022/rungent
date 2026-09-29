@@ -1,6 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { haversineMeters } from "@rundown/shared";
-import { projectPoint, closestDistanceToPolyline, findSpawnRoute, findDirectRoute } from "../src/spawnLogic";
+import {
+  projectPoint,
+  closestDistanceToPolyline,
+  findSpawnRoute,
+  findDirectRoute,
+  routeBetween,
+  attachElevation,
+} from "../src/spawnLogic";
 
 const ORIGIN = { lat: 50.6404, lng: 13.8245 }; // Teplice, CZ
 
@@ -93,5 +100,83 @@ describe("findDirectRoute", () => {
     expect(result.fallbackUsed).toBe(true);
     expect(result.notice).toBeTruthy();
     expect(result.polyline).toEqual([START, END]);
+  });
+});
+
+describe("routeBetween", () => {
+  const A = { lat: 50.64, lng: 13.82 };
+  const B = { lat: 50.645, lng: 13.83 };
+
+  it("uses the computed route when available", async () => {
+    const computed = { polyline: [A, { lat: 50.6425, lng: 13.825 }, B], lengthM: 900 };
+    const result = await routeBetween(A, B, async () => computed);
+    expect(result.fallbackUsed).toBe(false);
+    expect(result.polyline).toEqual(computed.polyline);
+  });
+
+  it("falls back to a straight line when the computer returns null", async () => {
+    const result = await routeBetween(A, B, async () => null);
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.polyline).toEqual([A, B]);
+  });
+
+  it("falls back to a straight line when the computer throws", async () => {
+    const result = await routeBetween(A, B, async () => {
+      throw new Error("network down");
+    });
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.polyline).toEqual([A, B]);
+  });
+});
+
+describe("attachElevation", () => {
+  const POINTS = [
+    { lat: 50.64, lng: 13.82 },
+    { lat: 50.645, lng: 13.83 },
+  ];
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("defaults every point's alt to 0 with no api key, and makes no network call", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const result = await attachElevation(POINTS, "");
+    expect(result).toEqual(POINTS.map((p) => ({ ...p, alt: 0 })));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("attaches real elevation per point on a successful lookup", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        json: async () => ({
+          status: "OK",
+          results: [{ elevation: 12.3 }, { elevation: 45.6 }],
+        }),
+      })
+    );
+    const result = await attachElevation(POINTS, "fake-key");
+    expect(result[0].alt).toBeCloseTo(12.3);
+    expect(result[1].alt).toBeCloseTo(45.6);
+  });
+
+  it("falls back to alt 0 on a non-OK status", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ json: async () => ({ status: "REQUEST_DENIED" }) })
+    );
+    const result = await attachElevation(POINTS, "fake-key");
+    expect(result).toEqual(POINTS.map((p) => ({ ...p, alt: 0 })));
+  });
+
+  it("falls back to alt 0 when the request throws", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new Error("network down"))
+    );
+    const result = await attachElevation(POINTS, "fake-key");
+    expect(result).toEqual(POINTS.map((p) => ({ ...p, alt: 0 })));
   });
 });

@@ -63,6 +63,16 @@ export function BurnView({ onBack }: Props) {
   const [catchProgress, setCatchProgress] = useState(0);
   const [screenOnTarget, setScreenOnTarget] = useState(false);
   const [raiseCameraPrompt, setRaiseCameraPrompt] = useState(false);
+  // Latches true on first notice and never reverts on its own -- in_range
+  // itself flips back to false both when it's genuinely out of range and
+  // (deliberately, see the hide mechanic in runBurnSession.ts) while hiding,
+  // and gating the camera phase on the live value meant the whole AR view
+  // unmounted back to the tracking/minimap screen the instant it hid, so
+  // there was nothing to actually watch. Once the camera has been raised
+  // once, it stays up (rungentPos below just goes empty during a hide)
+  // until EXIT or the session resolves -- an explicit choice, not an
+  // implicit side effect of a range check.
+  const [hasEnteredAr, setHasEnteredAr] = useState(false);
 
   const rungentRef = useRef<RungentView | null>(null);
   const screenPosRef = useRef<{ xPct: number; yPct: number; onScreen: boolean } | null>(null);
@@ -116,6 +126,7 @@ export function BurnView({ onBack }: Props) {
       catchStartRef.current = null;
       wasInRangeRef.current = false;
       wasLockedRef.current = false;
+      setHasEnteredAr(false);
       setPhase("active");
       setMusic("tracking");
     } catch (e: any) {
@@ -139,6 +150,7 @@ export function BurnView({ onBack }: Props) {
       setRungent(view);
       if (view?.in_range && !wasInRangeRef.current) {
         wasInRangeRef.current = true;
+        setHasEnteredAr(true);
         hapticPulse();
         playHeartbeat();
         playSfx("notice");
@@ -363,7 +375,7 @@ export function BurnView({ onBack }: Props) {
   const hunterPos = sample ? { lat: sample.lat, lng: sample.lng, alt: sample.alt ?? 0 } : { lat: 0, lng: 0, alt: 0 };
 
   // ---------- active: pre-notice / pre-AR breadcrumb ----------
-  if (!rungent?.in_range) {
+  if (!hasEnteredAr) {
     const markers: MinimapMarker[] = pings.map((p, i) => ({
       lat: p.lat,
       lng: p.lng,
@@ -413,6 +425,10 @@ export function BurnView({ onBack }: Props) {
   }
 
   // ---------- active: in AR range — notice + combat merged ----------
+  // hasEnteredAr only ever latches true in the same tick rungent is set to a
+  // non-null in-range view (see the poll effect above), so this is always
+  // true in practice; the check is here for the type narrowing.
+  if (!rungent) return null;
   const rungentPos =
     rungent.lat !== null && rungent.lng !== null ? { lat: rungent.lat, lng: rungent.lng, alt: rungent.alt ?? 0 } : null;
 

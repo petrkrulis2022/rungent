@@ -253,7 +253,7 @@ create policy demo_session_public_read on demo_session
 -- rungent_ping: readable only once stale. Keep the literal below hand-synced
 -- with PING_DELAY_S in packages/shared/src/scenarioConfig.ts.
 create policy rungent_ping_delayed_read on rungent_ping
-  for select to anon, authenticated using (emitted_at < now() - interval '120 seconds');
+  for select to anon, authenticated using (emitted_at < now() - interval '10 seconds');
 
 -- hunter_track: clients write their own trail; nothing reads it back yet.
 create policy hunter_track_public_write on hunter_track
@@ -533,7 +533,7 @@ as $$
   select distinct on (emitter_id) emitter_id, lat, lng, mode, emitted_at
   from rungent_ping
   where session_id = p_session_id
-    and emitted_at < now() - interval '120 seconds'
+    and emitted_at < now() - interval '10 seconds'
   order by emitter_id, emitted_at desc;
 $$;
 

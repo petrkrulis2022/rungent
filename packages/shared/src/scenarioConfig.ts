@@ -18,7 +18,7 @@ export const LOCK_HOLD_MS = 1500; // reticle must stay on target
 export const COLLIDE_HOLD_MS = 2000; // must hold proximity, kills drive-by
 
 // --- pings ---
-export const PING_DELAY_S = 120; // demo-scale; real legs 600-1200
+export const PING_DELAY_S = 10; // demo-scale; real legs 600-1200. Was 120s — too long relative to these scenarios' short realistic session length, so the breadcrumb never became visible before the AR-range reveal; lowered per shipaton.md §5.
 
 // --- visibility triangle (Scenario 5/6) ---
 export const AWARENESS_RADIUS_M = 90; // Rungent notices a hunter avatar
@@ -73,6 +73,13 @@ export const BURN_SPAWN_DISTANCE_M = 150;
 export const BURN_DESTINATION_DISTANCE_M = 350;
 export const BURN_BRAIN_INTERVAL_S = 25; // how often the strategy layer is re-consulted
 export const HIDE_DURATION_S = 60; // no pings at all while hiding
+// The strategy layer's first decision fires immediately on notice (same
+// tick as justSpotted) — if that first decision happens to be "hide," a
+// hunter who just spotted it could get as little as one poll tick of
+// visibility before a 60s blackout, with no real chance to react. This
+// guarantees a minimum look before hide is allowed to take effect at all;
+// once it elapses, a pending "hide" decision applies on the next tick.
+export const BURN_MIN_EXPOSURE_S = 8;
 export const FEINT_DURATION_TICKS = 3; // ticks spent hesitating at idle on a "feint" intent
 
 // --- item economy + purchase decision layer (Scenario 4) ---

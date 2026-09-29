@@ -149,6 +149,79 @@ export interface SpawnRouteResult {
   notice?: string;
 }
 
+export interface RouteBetweenResult {
+  polyline: LatLng[];
+  fallbackUsed: boolean;
+}
+
+/**
+ * Real-routed A-to-B for reactive mid-session legs (Burn's re-emerge/decoy,
+ * Setup's continue-past-item) — both endpoints are already known, unlike
+ * findSpawnRoute's candidate-bearing search. Tries computeRoute once, falls
+ * back to a straight line only if that fails, mirroring the fallback shape
+ * stashLogic.ts's findApproachRoute already uses for its own reactive legs.
+ */
+export async function routeBetween(
+  from: LatLng,
+  to: LatLng,
+  computeRoute: RouteComputer
+): Promise<RouteBetweenResult> {
+  const computed = await computeRoute(from, to).catch(() => null);
+  if (computed && computed.polyline.length >= 2) {
+    return { polyline: computed.polyline, fallbackUsed: false };
+  }
+  return { polyline: [from, to], fallbackUsed: true };
+}
+
+// Elevation API caps locations per request well above anything a route this
+// app builds (spawn/reactive legs top out around a few hundred meters).
+const ELEVATION_MAX_POINTS = 300;
+
+/**
+ * Attach real ground elevation to a route's points via Google's Elevation
+ * API. simulator.ts's buildRoute has always accepted per-point alt and its
+ * own module comment describes the route as "elevation-sampled ONCE at plan
+ * time" -- until now nothing actually populated it server-side, so every
+ * route defaulted every point's alt to 0. anchoring.ts works around that gap
+ * by refusing to trust an all-zero altitude and instead slaving the
+ * Rungent's rendered height to the hunter's own (often noisy/absent) GPS
+ * altitude; giving the route real elevation is the actual fix; anchoring.ts
+ * is left as-is since its "both known" guard already prefers real data the
+ * moment it's available.
+ *
+ * Best-effort and graceful: any failure (no key, network error, bad status)
+ * leaves every alt at 0, the same fallback shape computeRouteGoogle and the
+ * old client-side flow's fetchElevations (apps/web/src/lib/maps.ts) already
+ * use for their own failure paths.
+ */
+export async function attachElevation(
+  points: LatLng[],
+  apiKey: string
+): Promise<Array<LatLng & { alt: number }>> {
+  if (!apiKey || points.length === 0) {
+    return points.map((p) => ({ ...p, alt: 0 }));
+  }
+  const capped = points.length > ELEVATION_MAX_POINTS ? points.slice(0, ELEVATION_MAX_POINTS) : points;
+  try {
+    const locations = capped.map((p) => `${p.lat},${p.lng}`).join("|");
+    const res = await fetch(
+      `https://maps.googleapis.com/maps/api/elevation/json?locations=${encodeURIComponent(locations)}&key=${apiKey}`
+    );
+    const json: any = await res.json();
+    if (json.status !== "OK" || !Array.isArray(json.results) || json.results.length !== capped.length) {
+      console.warn("[elevation] lookup failed, falling back to 0", json.status);
+      return points.map((p) => ({ ...p, alt: 0 }));
+    }
+    const lastAlt = json.results[json.results.length - 1].elevation as number;
+    return points.map((p, i) =>
+      i < capped.length ? { ...p, alt: json.results[i].elevation as number } : { ...p, alt: lastAlt }
+    );
+  } catch (e) {
+    console.warn("[elevation] lookup errored, falling back to 0", e);
+    return points.map((p) => ({ ...p, alt: 0 }));
+  }
+}
+
 /**
  * Find a spawn node ~SPAWN_DISTANCE_M from `origin` whose walking route to a
  * destination ~SPAWN_DESTINATION_DISTANCE_M beyond the user passes back
