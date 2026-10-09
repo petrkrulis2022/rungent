@@ -1,0 +1,81 @@
+// Client for Rundown's existing backend. Nothing here is new game logic —
+// routing, elevation anchoring, the decision brain and session lifecycle all
+// already run server-side and are reused unchanged. This app is a viewer.
+//
+// Supabase is hit through its REST RPC endpoint with plain fetch rather than
+// @supabase/supabase-js, which would drag in url/stream polyfills and an
+// AsyncStorage dependency for an auth session we never open.
+
+import { SCENARIO_API_URL, SUPABASE_URL, SUPABASE_ANON_KEY } from "./config";
+
+export interface SpawnResponse {
+  session_id: string;
+  ends_at: string;
+  spawn: { lat: number; lng: number };
+  engagement_radius_m: number;
+  ping_delay_s: number;
+  fallback_used: boolean;
+  notice?: string;
+}
+
+export interface RungentView {
+  lat: number | null;
+  lng: number | null;
+  alt: number | null;
+  mode: "idle" | "walk" | "run" | "hide" | null;
+  heading_deg: number | null;
+  state: string;
+  distance_m: number | null;
+  in_range: boolean;
+}
+
+export async function spawnSession(
+  userId: string,
+  originLat: number,
+  originLng: number
+): Promise<SpawnResponse> {
+  const res = await fetch(`${SCENARIO_API_URL}/spawn`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      user_id: userId,
+      origin_lat: originLat,
+      origin_lng: originLng,
+      scenario: "first_contact",
+    }),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json?.error ?? `Spawn failed: HTTP ${res.status}`);
+  return json as SpawnResponse;
+}
+
+/**
+ * The only client path to the live position — range-gated server-side, so a
+ * hunter outside the engagement radius gets nulls rather than coordinates.
+ */
+export async function fetchLiveRungent(
+  sessionId: string,
+  hunterLat: number,
+  hunterLng: number
+): Promise<RungentView | null> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_rungent_instance_for_session`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    },
+    body: JSON.stringify({
+      p_session_id: sessionId,
+      p_hunter_lat: hunterLat,
+      p_hunter_lng: hunterLng,
+    }),
+  });
+  if (!res.ok) {
+    console.warn("[api] rungent rpc failed", res.status, await res.text());
+    return null;
+  }
+  const data = await res.json();
+  const row = Array.isArray(data) ? data[0] : data;
+  return (row as RungentView) ?? null;
+}
