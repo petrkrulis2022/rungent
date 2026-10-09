@@ -8,6 +8,11 @@
 
 import { SCENARIO_API_URL, SUPABASE_URL, SUPABASE_ANON_KEY } from "./config";
 
+// ngrok's free tier returns an HTML interstitial instead of the real response
+// unless this header is present, which would otherwise surface as a JSON parse
+// error against a perfectly healthy API. Harmless on any other host.
+const TUNNEL_HEADERS = { "ngrok-skip-browser-warning": "1" };
+
 export interface SpawnResponse {
   session_id: string;
   ends_at: string;
@@ -36,7 +41,7 @@ export async function spawnSession(
 ): Promise<SpawnResponse> {
   const res = await fetch(`${SCENARIO_API_URL}/spawn`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...TUNNEL_HEADERS },
     body: JSON.stringify({
       user_id: userId,
       origin_lat: originLat,
@@ -62,6 +67,7 @@ export async function fetchLiveRungent(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...TUNNEL_HEADERS,
       apikey: SUPABASE_ANON_KEY,
       Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
     },
