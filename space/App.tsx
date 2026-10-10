@@ -11,7 +11,19 @@ import { missingConfig } from "./src/config";
 // On web the renderer is a WebAssembly build whose three sidecar files are
 // served from public/wasm/. Metro can't hand back hashed asset URLs for
 // arbitrary binaries, so the package's own docs point at assetBaseUrl here.
-const webRendererOptions = { assetBaseUrl: "/wasm/" };
+const webRendererOptions = { assetBaseUrl: "/wasm/", slamBaseUrl: "/slam/" };
+
+// Web AR needs a SECOND wasm module — tinyvio, the visual-inertial tracker
+// that actually produces the 6-DoF pose. It resolves its own location in the
+// order: explicit slamBaseUrl -> this global -> new URL("../slam/",
+// import.meta.url). That last fallback is relative to the bundle, which under
+// Metro points at a path nothing serves, so the base has to be stated. The
+// global is set as well as the option because the tracker is loaded by the AR
+// session rather than the renderer, and only the renderer options are
+// guaranteed to reach it.
+if (typeof globalThis !== "undefined") {
+  (globalThis as any).VIRO_SLAM_ASSET_BASE = "/slam/";
+}
 
 const POLL_MS = 1000;
 

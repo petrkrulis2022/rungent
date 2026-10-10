@@ -39,7 +39,15 @@ async function serveStatic(res, urlPath) {
     const s = await stat(filePath);
     if (s.isDirectory()) filePath = join(filePath, "index.html");
   } catch {
-    filePath = join(DIST, "index.html"); // SPA fallback
+    // SPA fallback for route-like paths only. A missing file that clearly
+    // wants to BE a file gets a real 404: serving index.html in its place
+    // turned a missing wasm engine into "loaded X but no global appeared",
+    // which is a much harder error to read than "404".
+    if (extname(rel)) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      return res.end(`not found: /${rel}`);
+    }
+    filePath = join(DIST, "index.html");
   }
   try {
     const body = await readFile(filePath);
