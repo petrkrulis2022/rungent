@@ -57,3 +57,13 @@ Install the resulting APK, then `npx expo start --tunnel`.
 
 - The web build's agent uses a custom GLSL hologram shader. Viro has its own renderer and no raw GLSL surface, so the figure here is rebuilt from Viro primitives with constant (unlit) shading — the closest honest equivalent.
 - ARCore tracking drifts over long distances. The experience is designed around closing to short range, which is the game loop anyway.
+
+## Gotcha: always build the web export with `--clear`
+
+`EXPO_PUBLIC_*` values are inlined at build time, and **Metro caches that
+inlining**. Editing `.env` does not invalidate the cache, so a plain
+`expo export` will silently ship the *previous* value while reporting
+success — and because the minifier constant-folds the result, a stale empty
+value turns a runtime check into an unconditional error.
+
+Use `npm run build:web` (which passes `--clear`) rather than `expo export`.
