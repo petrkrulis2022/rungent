@@ -44,6 +44,7 @@ export default function App() {
   const [hunter, setHunter] = useState<{ lat: number; lng: number; alt: number | null } | null>(null);
   const [rungent, setRungent] = useState<RungentView | null>(null);
   const [heading, setHeading] = useState(0);
+  const [diag, setDiag] = useState("starting…");
 
   const hunterRef = useRef(hunter);
   useEffect(() => {
@@ -107,9 +108,23 @@ export default function App() {
     let alive = true;
     const tick = async () => {
       const me = hunterRef.current;
-      if (!alive || !me) return;
-      const view = await fetchLiveRungent(session.session_id, me.lat, me.lng).catch(() => null);
-      if (alive) setRungent(view);
+      if (!alive) return;
+      if (!me) {
+        setDiag("no GPS fix yet");
+        return;
+      }
+      try {
+        const view = await fetchLiveRungent(session.session_id, me.lat, me.lng);
+        if (!alive) return;
+        setRungent(view);
+        setDiag(
+          view
+            ? `d=${view.distance_m?.toFixed(0) ?? "null"} rng=${view.in_range} pos=${view.lat !== null}`
+            : "rpc returned no row"
+        );
+      } catch (e: any) {
+        if (alive) setDiag(`ERR ${String(e?.message ?? e).slice(0, 70)}`);
+      }
     };
     tick();
     const id = setInterval(tick, POLL_MS);
@@ -140,6 +155,11 @@ export default function App() {
           </Text>
           <Text style={styles.hudSub}>
             hdg {Math.round(heading)}° · {session?.fallback_used ? "simplified path" : "street-routed"}
+          </Text>
+          <Text style={styles.hudDiag}>
+            {diag}
+            {"\n"}me {hunter ? `${hunter.lat.toFixed(5)},${hunter.lng.toFixed(5)} alt ${hunter.alt?.toFixed(0) ?? "-"}` : "none"}
+            {"\n"}sid {session?.session_id.slice(0, 8) ?? "-"}
           </Text>
         </View>
         <StatusBar style="light" />
@@ -194,4 +214,12 @@ const styles = StyleSheet.create({
     textShadowRadius: 6,
   },
   hudSub: { color: "#8fa3a0", fontSize: 12, marginTop: 4, textShadowColor: "#000", textShadowRadius: 6 },
+  hudDiag: {
+    color: "#FFB020",
+    fontSize: 11,
+    marginTop: 6,
+    fontFamily: "monospace",
+    textShadowColor: "#000",
+    textShadowRadius: 6,
+  },
 });

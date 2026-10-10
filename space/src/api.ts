@@ -78,8 +78,9 @@ export async function fetchLiveRungent(
     }),
   });
   if (!res.ok) {
-    console.warn("[api] rungent rpc failed", res.status, await res.text());
-    return null;
+    // Throw rather than returning null: on a phone there is no console, and a
+    // silent null is indistinguishable from "out of range" in the HUD.
+    throw new Error(`rpc ${res.status}: ${(await res.text()).slice(0, 120)}`);
   }
   const data = await res.json();
   const row = Array.isArray(data) ? data[0] : data;
