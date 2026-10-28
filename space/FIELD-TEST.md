@@ -13,9 +13,17 @@ the API path is relative (`/scenario-api`), so a new ngrok URL costs nothing.
 
 **Terminal 1 — the backend**
 ```bash
-cd ~/rundown-demo/services/api && npx pnpm dev
+cd ~/rundown-demo/services/api && ./node_modules/.bin/tsx watch --env-file-if-exists=.env src/server.ts
 ```
 Wait for: `[api] listening on :8787`
+
+> **Not `npx pnpm dev`.** Corepack's cache holds stale metadata pointing at
+> `bin/pnpm.cjs`, which pnpm 12.x no longer ships (it moved to `pnpm.mjs`), so
+> that command dies with `Cannot find module .../pnpm.cjs`. The line above is
+> exactly what the `dev` script runs, minus pnpm. Verified working.
+>
+> To fix pnpm itself later (not needed for the test):
+> `rm -rf ~/.cache/node/corepack` — it's a cache and rebuilds on next use.
 
 **Terminal 2 — the app + API proxy**
 ```bash
