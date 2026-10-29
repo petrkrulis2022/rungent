@@ -54,6 +54,36 @@ export async function spawnSession(
   return json as SpawnResponse;
 }
 
+export interface RecentPing {
+  emitter_id: string;
+  lat: number;
+  lng: number;
+  mode: string;
+  emitted_at: string;
+}
+
+/**
+ * Breadcrumbs — and the ONLY information available while out of range, since
+ * get_rungent_instance_for_session deliberately returns nulls (including
+ * distance) beyond the engagement radius. The RPC surfaces the newest ping
+ * older than PING_DELAY_S, so these are a few seconds stale by design: where
+ * it was, not where it is.
+ */
+export async function fetchRecentPings(sessionId: string): Promise<RecentPing[]> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_recent_pings_for_session`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...TUNNEL_HEADERS,
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    },
+    body: JSON.stringify({ p_session_id: sessionId }),
+  });
+  if (!res.ok) throw new Error(`pings ${res.status}`);
+  return ((await res.json()) as RecentPing[]) ?? [];
+}
+
 /**
  * The only client path to the live position — range-gated server-side, so a
  * hunter outside the engagement radius gets nulls rather than coordinates.

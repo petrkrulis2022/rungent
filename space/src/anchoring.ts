@@ -59,6 +59,36 @@ export function headingRotationDeg(headingDeg: number): number {
   return headingDeg;
 }
 
+/** Bearing from one point to another, degrees clockwise from true north. */
+export function bearingTo(from: LatLng, to: LatLng): number {
+  const latRad = (from.lat * Math.PI) / 180;
+  const east = (to.lng - from.lng) * Math.cos(latRad);
+  const north = to.lat - from.lat;
+  const deg = (Math.atan2(east, north) * 180) / Math.PI;
+  return (deg + 360) % 360;
+}
+
+/**
+ * Where to point an on-screen arrow: the target's bearing minus where the
+ * device is facing, normalised to (-180, 180] so 0 is straight ahead and the
+ * arrow turns the short way round rather than spinning through north.
+ */
+export function relativeBearing(targetBearingDeg: number, headingDeg: number): number {
+  return ((targetBearingDeg - headingDeg + 540) % 360) - 180;
+}
+
+/** Great-circle distance in metres. */
+export function haversineMeters(a: LatLng, b: LatLng): number {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2);
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
 /** Low-pass filter on the circle, so the 359->1 wrap doesn't spin the world. */
 export function smoothHeading(prev: number | null, next: number, alpha = 0.12): number {
   if (prev === null || Number.isNaN(prev)) return next;

@@ -4,8 +4,16 @@ import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
 import { ViroARSceneNavigator } from "@reactvision/react-viro";
 import { RungentScene } from "./src/RungentScene";
-import { fetchLiveRungent, spawnSession, type RungentView, type SpawnResponse } from "./src/api";
+import {
+  fetchLiveRungent,
+  fetchRecentPings,
+  spawnSession,
+  type RecentPing,
+  type RungentView,
+  type SpawnResponse,
+} from "./src/api";
 import { requestHeadingPermission, subscribeHeading } from "./src/heading";
+import { bearingTo, haversineMeters, relativeBearing } from "./src/anchoring";
 import { missingConfig } from "./src/config";
 
 // On web the renderer is a WebAssembly build whose three sidecar files are
@@ -45,6 +53,7 @@ export default function App() {
   const [rungent, setRungent] = useState<RungentView | null>(null);
   const [heading, setHeading] = useState(0);
   const [diag, setDiag] = useState("starting…");
+  const [pings, setPings] = useState<RecentPing[]>([]);
 
   const hunterRef = useRef(hunter);
   useEffect(() => {
@@ -77,6 +86,7 @@ export default function App() {
 
       const resp = await spawnSession(uuid(), me.lat, me.lng);
       setSession(resp);
+      setPings([]);
       setPhase("active");
     } catch (e: any) {
       setError(e?.message ?? "Could not start.");
@@ -114,13 +124,18 @@ export default function App() {
         return;
       }
       try {
-        const view = await fetchLiveRungent(session.session_id, me.lat, me.lng);
+        // Pings are fetched alongside the position because out of range the
+        // position RPC returns nothing at all — not even a distance — so the
+        // breadcrumb is the only thing that can point the player anywhere.
+        const [view, recent] = await Promise.all([
+          fetchLiveRungent(session.session_id, me.lat, me.lng),
+          fetchRecentPings(session.session_id).catch(() => [] as RecentPing[]),
+        ]);
         if (!alive) return;
         setRungent(view);
+        setPings(recent);
         setDiag(
-          view
-            ? `d=${view.distance_m?.toFixed(0) ?? "null"} rng=${view.in_range} pos=${view.lat !== null}`
-            : "rpc returned no row"
+          `${view ? `d=${view.distance_m?.toFixed(0) ?? "null"} rng=${view.in_range} pos=${view.lat !== null}` : "no row"} pings=${recent.length}`
         );
       } catch (e: any) {
         if (alive) setDiag(`ERR ${String(e?.message ?? e).slice(0, 70)}`);
@@ -136,6 +151,29 @@ export default function App() {
 
   if (phase === "active") {
     const d = rungent?.distance_m;
+
+    // Out of range the server returns nothing — not even a distance — so the
+    // newest breadcrumb is the only thing that can give a direction. It is
+    // PING_DELAY_S stale by design, hence "LAST SEEN" rather than a live
+    // bearing: it is where the Rungent was, not where it is.
+    const newest = pings.length
+      ? pings.reduce((a, b) => (a.emitted_at > b.emitted_at ? a : b))
+      : null;
+    const target =
+      rungent?.in_range && rungent.lat !== null && rungent.lng !== null
+        ? { lat: rungent.lat, lng: rungent.lng }
+        : newest
+          ? { lat: newest.lat, lng: newest.lng }
+          : null;
+    const guide =
+      hunter && target
+        ? {
+            rotation: relativeBearing(bearingTo(hunter, target), heading),
+            distanceM: haversineMeters(hunter, target),
+            live: !!(rungent?.in_range && rungent.lat !== null),
+          }
+        : null;
+
     return (
       <View style={styles.fill}>
         <ViroARSceneNavigator
@@ -149,9 +187,9 @@ export default function App() {
           <Text style={styles.hudText}>
             {rungent?.in_range && rungent.lat !== null
               ? `CONTACT · ${d != null ? Math.round(d) : "?"}m · ${rungent.mode ?? ""}`
-              : d != null
-                ? `TRACKING · ${Math.round(d)}m — keep walking`
-                : "SEARCHING…"}
+              : guide
+                ? `TRAIL · last seen ~${Math.round(guide.distanceM)}m`
+                : "SEARCHING… no breadcrumb yet"}
           </Text>
           <Text style={styles.hudSub}>
             hdg {Math.round(heading)}° · {session?.fallback_used ? "simplified path" : "street-routed"}
@@ -162,6 +200,21 @@ export default function App() {
             {"\n"}sid {session?.session_id.slice(0, 8) ?? "-"}
           </Text>
         </View>
+
+        {guide && (
+          <View style={styles.compass} pointerEvents="none">
+            <View style={{ transform: [{ rotate: `${guide.rotation}deg` }] }}>
+              <Text style={[styles.arrow, guide.live && styles.arrowLive]}>▲</Text>
+            </View>
+            <Text style={[styles.compassLabel, guide.live && styles.arrowLive]}>
+              {guide.live ? "IN RANGE" : `${Math.round(guide.distanceM)}m`}
+            </Text>
+            <Text style={styles.compassHint}>
+              {Math.abs(guide.rotation) < 25 ? "straight ahead" : "turn to follow"}
+            </Text>
+          </View>
+        )}
+
         <StatusBar style="light" />
       </View>
     );
@@ -214,6 +267,36 @@ const styles = StyleSheet.create({
     textShadowRadius: 6,
   },
   hudSub: { color: "#8fa3a0", fontSize: 12, marginTop: 4, textShadowColor: "#000", textShadowRadius: 6 },
+  compass: {
+    position: "absolute",
+    bottom: 64,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  arrow: {
+    fontSize: 72,
+    lineHeight: 80,
+    color: "#19E6C8",
+    textShadowColor: "#000",
+    textShadowRadius: 10,
+  },
+  arrowLive: { color: "#FFB020" },
+  compassLabel: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#19E6C8",
+    letterSpacing: 1,
+    textShadowColor: "#000",
+    textShadowRadius: 8,
+  },
+  compassHint: {
+    fontSize: 12,
+    color: "#cfe9e4",
+    marginTop: 2,
+    textShadowColor: "#000",
+    textShadowRadius: 8,
+  },
   hudDiag: {
     color: "#FFB020",
     fontSize: 11,
