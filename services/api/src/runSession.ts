@@ -212,6 +212,13 @@ export async function runSession(sessionId: string): Promise<void> {
     // scale (<=600 rows for a 10-minute session).
     await supabase.from("rungent_ping").insert({
       session_id: sessionId,
+      // Must be the instance's stable emitter id. Omitting it let the column
+      // default to a fresh gen_random_uuid() per row, which defeated the
+      // reader's `distinct on (emitter_id)` — instead of the newest
+      // breadcrumb it returned EVERY ping past the delay window, growing by
+      // a row a second for the whole session. runBurnSession already passes
+      // this; only this path was missing it.
+      emitter_id: instance.ping_emitter_id,
       lat: state.lat,
       lng: state.lng,
       mode: state.mode,
