@@ -2,6 +2,17 @@
 
 Companion to `PROGRESS.md`. That file holds **verified facts**; this one holds **decisions, schedule and scope**. Facts are not repeated here — they're cited.
 
+> ## ⛔ DROPPED 2026-11-07 — not submitted, closes 2026-11-18.
+> Formally closed rather than left to die by neglect. The `quest-hands` branch, created 2026-10-11 specifically for this build, carries **zero commits** — not one line of code in 27 days, on a track with a $100k-class prize.
+>
+> **What actually happened**: the single blocking question since the branch was created — *does IWSDK even run on a Quest 1 browser* — was never answered. Not because it's hard; it's an afternoon's work. It simply never got first call against the mobile build (`space/`) and, later, Ctrl+Space, which legitimately was more urgent and *was* finished to a real decision point. This is not that story: this is a deadline arriving with the plan untouched.
+>
+> **Why dropping now instead of a last scramble**: 11 days remain, the de-risking step was never run, and nothing in this doc below has been validated against real hardware. A scramble here repeats Ctrl+Space's actual failure mode — losing days to platform uncertainty with no fallback once they're gone — against a far less forgiving deadline (one shot, not a build week).
+>
+> **What's kept**: `space/src/anchoring.ts` and `space/src/api.ts` generalize to any future hands/XR client without changes — the geo math and backend contract don't know or care what renders them. If a future hands-tracking competition appears with real lead time, start there rather than from zero.
+>
+> Everything below is the plan as it stood when work stopped. Kept as a record, not a backlog.
+
 > ## Verdict (2026-10-05): **GO.**
 > Buildable, on the hardware we have, in the time remaining — with one unverified blocker and a deliberately narrowed design.
 >

@@ -2,7 +2,9 @@
 
 Living doc. This file is **what we've learned** — facts, verified, so they never get re-researched. `PLAN.md` beside it is **what we're doing about it**. Append here as we learn things; put decisions and schedule in `PLAN.md`.
 
-**Current status**: **active, and the only track.** The RevenueCat Shipaton was dropped on 2026-09-30 (its deadline was that day, with none of the five workstreams started). **Verdict as of 2026-10-05: go — the build is viable.** See `PLAN.md` §V.
+**Current status**: **⛔ DROPPED 2026-11-07**, not submitted — see `PLAN.md` for the full account. The `quest-hands` branch carried zero commits across its entire 27-day life; the plan's own de-risking question (does IWSDK run on a Quest 1 browser) was never answered. Third hackathon this project has dropped, after RevenueCat Shipaton (2026-09-30) and Ctrl+Space (2026-10-11) — unlike those two, this one wasn't actively worked and abandoned, it was simply never started.
+
+The facts below are kept for if a future hands/XR opportunity arrives with real lead time.
 
 ---
 

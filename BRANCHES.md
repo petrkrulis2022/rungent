@@ -1,12 +1,12 @@
 # Branches
 
-Set up 2026-10-11, when Ctrl+Space was dropped and Meta became the sole competition target.
+Set up 2026-10-11, when Ctrl+Space was dropped and Meta became the sole competition target. **Meta was itself dropped 2026-11-07** — `quest-hands` carried zero commits across its whole life. Kept, unmerged, as a clean starting point if a hands/XR opportunity comes up again with real lead time; see `meta/PLAN.md` for the full account.
 
-| Branch | Purpose | Deadline |
+| Branch | Purpose | Status |
 |---|---|---|
-| `v2-monorepo` | Trunk. Shared backend, docs, anything both branches need. | — |
-| `mobile` | Phone AR: the Expo + ViroReact client in `space/`. Geospatial, outdoors, GPS. The continuing product. | none — own pace |
-| `quest-hands` | Meta VR Start Developer Competition: room-scale, hands-only, no GPS. | **Nov 18, 2026, 12:00pm PST** |
+| `v2-monorepo` | Trunk. Shared backend, docs. | active |
+| `mobile` | Phone AR: the Expo + ViroReact client in `space/`. Geospatial, outdoors, GPS. | **the project**, own pace |
+| `quest-hands` | Was the Meta competition build. Room-scale, hands-only, no GPS. | dormant — zero commits, not deleted |
 
 ## Why a branch split rather than two repos
 
