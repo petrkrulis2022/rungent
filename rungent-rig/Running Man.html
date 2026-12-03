@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Running Man</title>
+<style>html,body{margin:0;height:100%;font-family:Helvetica,Arial,sans-serif}three-d-stage{display:block;width:100vw;height:100vh}three-d-stage:not(:defined){visibility:hidden}
+#bar{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:94vw;z-index:5}
+#bar button,#tog{border:1px solid #1a1a1a;background:#fff;color:#1a1a1a;padding:8px 14px;font:600 13px Helvetica,Arial,sans-serif;cursor:pointer;border-radius:6px}
+#bar button.on{background:#1a1a1a;color:#fff}
+#panel{position:fixed;right:12px;top:12px;width:230px;background:rgba(255,255,255,.94);border:1px solid #1a1a1a;border-radius:8px;padding:10px 12px;z-index:5;font-size:12px;color:#1a1a1a;max-height:90vh;overflow:auto}
+#panel h4{margin:0 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+#panel label{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:6px;margin:3px 0}
+#panel input{width:100%}
+#panel.min .body{display:none}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.184.0/build/three.module.js","three/addons/controls/OrbitControls.js":"https://unpkg.com/three@0.184.0/examples/jsm/controls/OrbitControls.js","three/addons/exporters/OBJExporter.js":"https://unpkg.com/three@0.184.0/examples/jsm/exporters/OBJExporter.js","three/addons/exporters/GLTFExporter.js":"https://unpkg.com/three@0.184.0/examples/jsm/exporters/GLTFExporter.js"},
+"integrity":{"https://unpkg.com/three@0.184.0/build/three.module.js":"sha384-8FCZ1eVO6it4+pbec2aDtnTrwjWXZLJRC+MAGCIPDgsYnUrl/E0A2YlF8ioMKI/J","https://unpkg.com/three@0.184.0/build/three.core.js":"sha384-dw2ooPewaEIrAgl6oFDBmmBWCE9oW9LxRGcfwZ0hLvEprzo202wXl7vCYHRlSnOT","https://unpkg.com/three@0.184.0/examples/jsm/controls/OrbitControls.js":"sha384-4rziNxOBZKQ69i+w+f89KJ55TCYquwchVbByQwmaOeIOXdOU2PLDn3kOfXHwIJC9","https://unpkg.com/three@0.184.0/examples/jsm/exporters/OBJExporter.js":"sha384-nbwtoZENJD3Vq+ACK0CuGQdPMuDWHkamC2KJD70EV5nfg6jQjfppKOea07YJN+N3","https://unpkg.com/three@0.184.0/examples/jsm/exporters/GLTFExporter.js":"sha384-VofkvpG6HERhFCYbsUOHeNXBCqID2nfqkQqnVzE1jc/oPcz+qJ13ADdXH08hE+cQ"}}
+</script></head>
+<body>
+<three-d-stage name="running-man"></three-d-stage>
+<script src="three-d-stage.js"></script>
+<script type="module">
+const stage = document.querySelector('three-d-stage');
+const { THREE } = await stage.ready;
+const mat = (name, color, roughness = .7) => { const m = new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }); m.name = name; return m; };
+const M = { skin: mat('skin', 0xd2976f, .55), shirt: mat('shirt', 0x232529, .85), shorts: mat('trousers', 0x3a4034, .9), shoe: mat('shoe_upper', 0xf2f2f2, .6), sole: mat('sole', 0x2a2a2a, .9), hair: mat('hair', 0x24160e, .85), lip: mat('lips', 0xa8605a, .5), eyeWhite: mat('eye_white', 0xf4f1ec, .25), iris: mat('iris', 0x4a2f1c, .3), pupil: mat('pupil', 0x050505, .2), lace: mat('laces', 0xdddddd, .8) };
+M.shadow = mat('skin_shadow', 0xc58a63, .6); M.mouth = mat('mouth_line', 0x4a2420, .6);
+M.shirt.side = M.shorts.side = THREE.DoubleSide;
+const node = (name, parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.name = name; g.position.set(x, y, z); parent.add(g); return g; };
+const mesh = (name, geo, m, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.name = name; o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+const cyl = (rt, rb, h) => new THREE.CylinderGeometry(rt, rb, h, 32);
+const sph = r => new THREE.SphereGeometry(r, 32, 24);
+
+const root = new THREE.Group(); root.name = 'running_man';
+const body = node('body', root, 0, 0.93, 0);
+
+const V = (x, y) => new THREE.Vector2(x, y);
+const lathe = (pts, closed = true, seg = 40) => { let sp = new THREE.SplineCurve(pts.map(p => V(p[0], p[1]))).getPoints((pts.length - 1) * 5); if (closed) { sp.unshift(V(0, sp[0].y)); sp.push(V(0, sp[sp.length - 1].y)); } return new THREE.LatheGeometry(sp, seg); };
+const caps = (r, l) => new THREE.CapsuleGeometry(r, l, 6, 14);
+const ball = (name, r, m, parent, x, y, z, sx = 1, sy = 1, sz = 1) => mesh(name, sph(r), m, parent, x, y, z).scale.set(sx, sy, sz);
+
+// torso (leans forward)
+const torso = node('torso', body, 0, 0, 0);
+mesh('shirt_body', lathe([[.15, .06], [.14, .2], [.158, .36], [.172, .5], [.13, .6], [.062, .655]], false), M.shirt, torso).scale.set(1.32, 1, .68);
+mesh('shorts_waist', lathe([[.14, -.06], [.148, .02], [.14, .08]]), M.shorts, torso).scale.set(1.18, 1, .68);
+for (const s of [-1, 1]) { const t = mesh('trapezius_' + (s < 0 ? 'L' : 'R'), caps(.045, .11), M.shirt, torso, s * .12, .6, 0); t.rotation.z = -s * 1.25; t.scale.z = .8; }
+mesh('neck', cyl(.062, .072, .14), M.skin, torso, 0, .665, .008);
+const head = node('head', torso, 0, 0.78, 0.03);
+const headG = lathe([[0, -.128], [.03, -.122], [.052, -.108], [.068, -.08], [.077, -.04], [.082, 0], [.083, .04], [.078, .08], [.065, .108], [.04, .124], [0, .13]], false, 48);
+mesh('skull', headG, M.skin, head).scale.set(1, 1, 1.15);
+ball('lower_face', .06, M.skin, head, 0, -.07, .035, 1.1, 1, .87);
+ball('chin', .022, M.skin, head, 0, -.113, .062, 1.3, .9, .9);
+for (const s of [-1, 1]) {
+  const n = s < 0 ? 'L' : 'R', x = s * .033;
+  ball(n + '_eye_socket', .019, M.shadow, head, x, .003, .082, 1.15, .85, .3);
+  ball(n + '_eyeball', .0125, M.eyeWhite, head, x, 0, .075);
+  ball(n + '_iris', .0078, M.iris, head, x, 0, .0855, 1, 1, .5);
+  ball(n + '_pupil', .004, M.pupil, head, x, 0, .0878, 1, 1, .5);
+  ball(n + '_catchlight', .0017, M.eyeWhite, head, x + .003, .003, .0893);
+  mesh(n + '_eyelid_upper', new THREE.SphereGeometry(.0136, 24, 12, 0, Math.PI * 2, 0, 1.15), M.skin, head, x, 0, .075);
+  mesh(n + '_eyelid_lower', new THREE.SphereGeometry(.0136, 24, 8, 0, Math.PI * 2, 2.75, .39), M.skin, head, x, 0, .075);
+  const br = mesh(n + '_eyebrow', caps(.0052, .034), M.hair, head, s * .036, .029, .0875); br.rotation.z = Math.PI / 2 + s * .14; br.scale.set(1, 1, .6);
+  ball(n + '_brow_ridge', .016, M.skin, head, s * .034, .021, .082, 1.8, .4, .7);
+  ball(n + '_cheekbone', .02, M.skin, head, s * .05, -.03, .066, 1, .8, .8);
+  ball(n + '_ear', .022, M.skin, head, s * .085, -.012, -.005, .3, 1, .7);
+  ball(n + '_nostril_wing', .008, M.skin, head, s * .012, -.038, .09, 1, .9, 1);
+}
+ball('nose_bridge', .014, M.skin, head, 0, -.01, .088, .65, 2, .9);
+ball('nose_body', .015, M.skin, head, 0, -.03, .094, .85, 1, .9);
+ball('nose_tip', .011, M.skin, head, 0, -.038, .098);
+ball('lip_upper', .02, M.lip, head, 0, -.066, .08, 1.3, .3, .55);
+ball('lip_lower', .02, M.lip, head, 0, -.079, .079, 1.15, .36, .6);
+mesh('mouth_line', new THREE.BoxGeometry(.044, .0025, .004), M.mouth, head, 0, -.0715, .0865);
+const hair = mesh('hair', new THREE.SphereGeometry(.09, 40, 24, 0, Math.PI * 2, 0, Math.PI * .46), M.hair, head, 0, .02, -.004); hair.scale.set(1.055, 1.39, 1.28); hair.rotation.x = -.3;
+
+const J = { body, torso, head };
+function leg(side) {
+  const hip = node(side + '_hip', body, side === 'L' ? -0.09 : 0.09, 0, 0);
+  ball(side + '_hip_shorts', .1, M.shorts, hip, 0, 0, 0);
+  mesh(side + '_thigh', lathe([[.05, -.46], [.056, -.38], [.075, -.2], [.088, -.08], [.092, 0]]), M.skin, hip).scale.z = 1.05;
+  mesh(side + '_trouser_thigh', lathe([[.078, -.47], [.088, -.4], [.108, -.2], [.112, -.05], [.108, .01]], false), M.shorts, hip).scale.z = 1.05;
+  const knee = node(side + '_knee', hip, 0, -0.46, 0);
+  ball(side + '_trouser_knee', .074, M.shorts, knee, 0, 0, 0);
+  mesh(side + '_trouser_shin', lathe([[.068, -.465], [.062, -.42], [.068, -.3], [.078, -.12], [.076, -.02], [.074, .01]], false), M.shorts, knee);
+  ball(side + '_knee_cap', .05, M.skin, knee, 0, 0, .012, 1, 1, .9);
+  mesh(side + '_shin', lathe([[.03, -.44], [.036, -.36], [.05, -.2], [.057, -.1], [.052, -.03], [.05, 0]]), M.skin, knee, 0, 0, -.006);
+  const ankle = node(side + '_ankle', knee, 0, -0.44, 0);
+  ball(side + '_ankle_bone', .032, M.skin, ankle, 0, 0, 0);
+  const up = new THREE.Shape(); up.moveTo(-.075, -.08); up.lineTo(.17, -.08); up.quadraticCurveTo(.215, -.078, .205, -.045); up.quadraticCurveTo(.19, -.025, .12, -.015); up.lineTo(.06, .025); up.lineTo(-.045, .035); up.quadraticCurveTo(-.085, .0, -.075, -.08);
+  const ug = new THREE.ExtrudeGeometry(up, { depth: .07, bevelEnabled: true, bevelThickness: .012, bevelSize: .01, bevelSegments: 3, curveSegments: 14 }); ug.translate(0, 0, -.035); ug.rotateY(-Math.PI / 2);
+  mesh(side + '_shoe', ug, M.shoe, ankle);
+  const so = new THREE.Shape(); so.moveTo(-.082, -.1); so.lineTo(.2, -.1); so.quadraticCurveTo(.228, -.1, .224, -.078); so.lineTo(.2, -.064); so.lineTo(-.078, -.064); so.quadraticCurveTo(-.09, -.08, -.082, -.1);
+  const sg = new THREE.ExtrudeGeometry(so, { depth: .076, bevelEnabled: true, bevelThickness: .006, bevelSize: .005, bevelSegments: 2, curveSegments: 12 }); sg.translate(0, 0, -.038); sg.rotateY(-Math.PI / 2);
+  mesh(side + '_sole', sg, M.sole, ankle);
+  for (let i = 0; i < 3; i++) { const l = mesh(side + '_lace_' + (i + 1), cyl(.004, .004, .1), M.lace, ankle, 0, 0.005 + i * .0, .035 + i * .035); l.rotation.z = Math.PI / 2; l.position.y = .012 - i * .02; l.position.z = .02 + i * .04; }
+  J['hip' + side] = hip; J['knee' + side] = knee; J['ank' + side] = ankle;
+}
+function hand(side, wrist) {
+  const inx = side === 'L' ? 1 : -1, list = [];
+  ball(side + '_palm', 1, M.skin, wrist, 0, -.045, 0, .021, .045, .044);
+  ball(side + '_thumb_pad', .02, M.skin, wrist, inx * .012, -.04, .026, .8, 1.2, 1);
+  const fingers = [['index', .028, 1, .0088], ['middle', .0095, 1.1, .0092], ['ring', -.0095, 1, .0086], ['pinky', -.027, .8, .0074]];
+  for (const [nm, z, sc, r] of fingers) {
+    const L = [.034 * sc, .022 * sc, .019 * sc];
+    let par = wrist, y = -.085, zz = z;
+    L.forEach((len, i) => { const n = node(side + '_' + nm + '_' + (i + 1), par, 0, y, zz); mesh(side + '_' + nm + '_seg' + (i + 1), caps(r, len), M.skin, n, 0, -len / 2, 0); list.push({ n, k: [.9, 1.1, .8][i] }); par = n; y = -len; zz = 0; });
+  }
+  const th = node(side + '_thumb_1', wrist, inx * .018, -.035, .036); th.rotation.set(-.6, 0, inx * .35);
+  let par = th;
+  [.034, .028].forEach((len, i) => { const n = i ? node(side + '_thumb_2', par, 0, -.034, 0) : th; mesh(side + '_thumb_seg' + (i + 1), caps(.0105 - i * .0012, len), M.skin, n, 0, -len / 2, 0); list.push({ n, k: i ? .8 : .35 }); if (i) par = n; });
+  J['fing' + side] = list;
+}
+function arm(side) {
+  const sh = node(side + '_shoulder', torso, side === 'L' ? -0.235 : 0.235, 0.55, 0); sh.rotation.z = side === 'L' ? 0.1 : -0.1;
+  ball(side + '_deltoid', .072, M.skin, sh, 0, -.01, 0, 1, 1.1, 1);
+  ball(side + '_shoulder_cap', .077, M.shirt, sh, 0, -.005, 0, 1, 1.05, 1);
+  mesh(side + '_sleeve', lathe([[.074, -.14], [.069, -.08], [.067, 0], [.052, .04]], false), M.shirt, sh).scale.set(1.2, 1, 1.2);
+  mesh(side + '_upper_arm', lathe([[.036, -.3], [.042, -.22], [.05, -.12], [.052, -.05], [.048, 0]]), M.skin, sh).scale.set(1.2, 1, 1.2);
+  const el = node(side + '_elbow', sh, 0, -0.3, 0);
+  ball(side + '_elbow_joint', .043, M.skin, el);
+  mesh(side + '_forearm', lathe([[.025, -.27], [.03, -.2], [.038, -.1], [.04, -.04], [.036, 0]]), M.skin, el).scale.set(1.12, 1, 1.08);
+  const wr = node(side + '_wrist', el, 0, -0.27, 0); hand(side, wr); J['wr' + side] = wr;
+  J['sh' + side] = sh; J['el' + side] = el;
+}
+leg('L'); leg('R'); arm('L'); arm('R');
+const g = new THREE.Group(); g.name = 'running_man_root'; g.add(root);
+body.rotation.order = 'YXZ'; torso.rotation.order = 'YXZ';
+const emat = (n, c, r = .8, o = {}) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0, ...o }); m.name = n; return m; };
+const gun = node('handgun', J.wrR); gun.visible = false;
+const gm = emat('gunmetal', 0x33363b, .4), gg = emat('gun_grip', 0x151515, .8);
+mesh('gun_slide', new THREE.BoxGeometry(.03, .2, .034), gm, gun, 0, -.115, .07);
+mesh('gun_grip', new THREE.BoxGeometry(.03, .034, .11), gg, gun, 0, -.1, 0);
+mesh('gun_barrel', cyl(.009, .009, .06), gm, gun, 0, -.235, .07);
+mesh('gun_trigger_guard', new THREE.BoxGeometry(.02, .04, .008), gm, gun, 0, -.135, .03);
+const flash = mesh('muzzle_flash', sph(.03), emat('flash', 0xffb347, .5, { emissive: 0xff8a1f, emissiveIntensity: 1.5 }), gun, 0, -.29, .07); flash.scale.set(1, 2.2, 1); flash.visible = false; flash.castShadow = false;
+const stairs = new THREE.Group(); stairs.name = 'stairs'; stairs.visible = false; g.add(stairs);
+const sm = emat('stair_concrete', 0x8a8d91, .95), treads = [];
+for (let k = -6; k <= 10; k++) treads.push([k, mesh('stair_' + (k + 7), new THREE.BoxGeometry(1.2, 1, .29), sm, stairs)]);
+const climbG = new THREE.Group(); climbG.name = 'climb_wall'; climbG.visible = false; g.add(climbG);
+mesh('climb_slab', new THREE.BoxGeometry(1.6, 4, .2), emat('climb_concrete', 0x5b5f66, .95), climbG, 0, 2, .72);
+const lm = emat('ledge', 0xc9b27a, .7), ledges = [];
+for (let k = -6; k <= 8; k++) ledges.push([k, mesh('ledge_' + (k + 7), new THREE.BoxGeometry(1.2, .05, .1), lm, climbG)]);
+const acc = {};
+const cap = node('cap', head); acc.cap = cap; cap.rotation.x = -.3;
+const capM = emat('cap_fabric', 0x1d1f21, .9);
+mesh('cap_dome', new THREE.SphereGeometry(.098, 40, 20, 0, Math.PI * 2, 0, Math.PI * .46), capM, cap, 0, .022, -.004).scale.set(1.02, 1.35, 1.245);
+const brim = mesh('cap_brim', new THREE.BoxGeometry(.1, .006, .07), capM, head, 0, .068, .145); brim.rotation.x = .15; acc.brim = brim;
+const vestM = emat('vest', 0x2c2f33, .9); vestM.side = THREE.DoubleSide;
+const vest = node('vest', torso); acc.vest = vest;
+mesh('vest_body', lathe([[.162, .1], [.152, .2], [.17, .36], [.184, .5], [.15, .59]], false), vestM, vest).scale.set(1.32, 1, .68);
+for (const sx of [-1, 1]) mesh('vest_pouch', new THREE.BoxGeometry(.09, .08, .035), vestM, vest, sx * .09, .3, .125);
+const bandM = emat('headband', 0xf0f0f0, .8);
+const band = mesh('headband', new THREE.TorusGeometry(.097, .0065, 12, 48), bandM, head, 0, .052, 0); band.rotation.x = Math.PI / 2 - .15; band.scale.set(1, 1.12, 1); acc.band = band;
+const stripeM = emat('track_stripe', 0xf0f0f0, .8), stripes = new THREE.Group(); stripes.name = 'stripes'; acc.stripes = stripes; g.add(stripes);
+const stripeMeshes = [];
+for (const sd of ['L', 'R']) { const sx = sd === 'L' ? -1 : 1; stripeMeshes.push(mesh(sd + '_stripe_thigh', new THREE.BoxGeometry(.007, .44, .03), stripeM, J['hip' + sd], sx * .108, -.235, 0)); stripeMeshes.push(mesh(sd + '_stripe_shin', new THREE.BoxGeometry(.007, .42, .026), stripeM, J['knee' + sd], sx * .073, -.23, 0)); }
+const sleeveMeshes = []; g.traverse(o => { if (/_sleeve$|_shoulder_cap$/.test(o.name)) sleeveMeshes.push(o); });
+const OUT = [
+ { n: 'Street', shirt: 0x232529, pants: 0x3a4034, shoe: 0xf2f2f2, sole: 0x2a2a2a, lace: 0xdddddd, sleeves: 1 },
+ { n: 'Tactical', shirt: 0x4a5640, pants: 0x1c1d1f, shoe: 0x1b1b1b, sole: 0x0c0c0c, lace: 0x3a3a3a, sleeves: 1, cap: 1, vest: 1 },
+ { n: 'Sport', shirt: 0xd9481f, pants: 0x14233f, shoe: 0xff8c1a, sole: 0xeeeeee, lace: 0xffffff, sleeves: 0, band: 1, stripes: 1 }];
+const setOutfit = i => { const o = OUT[i]; M.shirt.color.set(o.shirt); M.shorts.color.set(o.pants); M.shoe.color.set(o.shoe); M.sole.color.set(o.sole); M.lace.color.set(o.lace);
+  sleeveMeshes.forEach(m => m.visible = !!o.sleeves); acc.cap.visible = acc.brim.visible = !!o.cap; acc.vest.visible = !!o.vest; acc.band.visible = !!o.band; stripeMeshes.forEach(m => m.visible = !!o.stripes); hair.visible = !o.cap;
+  for (const k in obtn) obtn[k].classList.toggle('on', +k === i); };
+const obar = document.createElement('div'); obar.id = 'bar'; obar.style.cssText = 'bottom:auto;top:12px;left:12px;transform:none;flex-direction:column;max-width:none'; document.body.appendChild(obar);
+const obtn = {}; OUT.forEach((o, i) => { const b = document.createElement('button'); b.textContent = o.n; b.onclick = () => setOutfit(i); obar.appendChild(b); obtn[i] = b; });
+setOutfit(0);
+const wall = new THREE.Group(); wall.name = 'obstacle'; wall.visible = false; g.add(wall);
+mesh('obstacle_wall', new THREE.BoxGeometry(1.8, .86, .22), mat('concrete', 0x8d8a85, .95), wall, 0, .43, 0);
+mesh('obstacle_coping', new THREE.BoxGeometry(1.84, .03, .26), mat('concrete_cap', 0xa09c96, .9), wall, 0, .875, 0);
+
+// ---- poses ----
+const base = { yaw: 0, twist: 0, abd: 0, hand: .35, pitch: 0, torso: 0.05, head: 0, hipL: 0, kneeL: 0, hipR: 0, kneeR: 0, shL: 0, elL: -0.15, shR: 0, elR: -0.15 };
+const P = o => ({ ...base, ...o });
+const lerp = (a, b, t) => { const r = {}; for (const k in a) r[k] = a[k] + (b[k] - a[k]) * t; return r; };
+const squat = P({ torso: 0.55, head: -0.4, hipL: -1.95, kneeL: 2.25, hipR: -1.95, kneeR: 2.25, shL: -1.4, shR: -1.4, elL: -0.1, elR: -0.1 });
+const kneel = P({ torso: 0.1, hipR: -1.55, kneeR: 1.55, hipL: 0, kneeL: 1.5, shL: -0.5, shR: -0.5, elL: -1.0, elR: -1.0 });
+const stand = P({});
+const IK = (a, b, tz, ty) => { let d = Math.hypot(tz, ty); d = Math.min(a + b - 1e-3, Math.max(Math.abs(a - b) + 1e-3, d)); const phi = Math.atan2(tz, -ty), dl = Math.acos((a * a + d * d - b * b) / (2 * a * d)), k = Math.PI - Math.acos((a * a + b * b - d * d) / (2 * a * b)); return [-(phi + dl), k]; };
+const SS = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const stairClip = s => p => {
+  const u = (p / (2 * Math.PI)) % 1, f = .55, d = .29, r = .19, hipW = 1.6, zA = s > 0 ? .4 : .38, yA = s > 0 ? -.6 : -.72, lift = s > 0 ? .24 : .16;
+  const foot = u0 => { const uu = (u + u0) % 1; if (uu < f) return [zA - 2 * d * uu, yA - s * 2 * r * uu]; const sp = (uu - f) / (1 - f), e = SS(sp), z0 = zA - 2 * d * f, y0 = yA - s * 2 * r * f; return [z0 + (zA - z0) * e, y0 + (yA - y0) * e + lift * Math.sin(Math.PI * sp)]; };
+  const a = foot(0), b = foot(.5), [hR, kR] = IK(.46, .44, a[0], a[1]), [hL, kL] = IK(.46, .44, b[0], b[1]), c = Math.cos(2 * Math.PI * u);
+  return P({ torso: s > 0 ? .38 : .12, head: -.2, hand: .95, hipR: hR, kneeR: kR, hipL: hL, kneeL: kL, ankR: -(hR + kR), ankL: -(hL + kL), shR: .9 * c, shL: -.9 * c, elL: -1.6, elR: -1.6, hipY: hipW, mix: 1, st: { y0: hipW + yA - .106, z0: zA + .06, s, u, d, r } });
+};
+const clips = {
+  box: p => { const u = (p / (2 * Math.PI)) % 1, B = (c, w) => SS(1 - Math.abs(u - c) / w), j = B(.12, .07) + B(.3, .07), cr = B(.52, .09), bob = Math.sin(p * 4) * .07;
+    return P({ yaw: .6, twist: -.35 + .4 * j - .5 * cr, torso: .22 + .1 * cr, head: -.15, hipL: -.38, kneeL: .5 + bob, hipR: .28, kneeR: .55 + bob, shL: -1 - .5 * j, elL: -2.2 + 2.1 * j, shR: -1.0 - .55 * cr, elR: -2.4 + 2.3 * cr, hand: 1.1 }); },
+  guard: p => { const u = (p / (2 * Math.PI)) % 1, f = Math.max(SS(1 - Math.abs(u - .2) / .06), SS(1 - Math.abs(u - .55) / .06), SS(1 - Math.abs(u - .8) / .06));
+    return P({ yaw: .5, twist: -.2 + .15 * f, torso: .5 - .2 * f, head: -.6, hipL: -.5, kneeL: .9 + .15 * f, hipR: .35, kneeR: .9 + .15 * f, shL: -.5 - .1 * f, shR: -.55 - .1 * f, elL: -2.7, elR: -2.8, abd: -.25, hand: 1.1 }); },
+  shoot: p => { const u = (p / (2 * Math.PI)) % 1; let rec = 0, fl = false; for (const c of [.2, .5, .8]) { const d = u - c; if (d >= 0) { rec += Math.exp(-d * 30); if (d < .03) fl = true; } }
+    return P({ yaw: .2, torso: .12 - .08 * rec, head: -.12, hipL: -.3, kneeL: .35, hipR: .3, kneeR: .35, shL: -1.5 - .25 * rec, shR: -1.5 - .25 * rec, elL: -.12, elR: -.12, abd: -.3, hand: .85, flash: fl }); },
+  kick: p => { const u = (p / (2 * Math.PI)) % 1, ch = SS(u / .2) * (1 - SS((u - .7) / .2)), ex = SS((u - .2) / .1) * (1 - SS((u - .5) / .12)), g = .4 + .6 * ch;
+    return P({ yaw: .35 * ch, torso: -.28 * ch, head: .1 * ch, hipR: -1.6 * ch, kneeR: ch * (2.3 + (.05 - 2.3) * ex), ankR: .2, hipL: .05, kneeL: .15 + .12 * ch, shL: -.6 * g, elL: -1.8 * g, shR: .5 * ch - .3 * (1 - ch), elR: -.9 * g, hand: 1.1 }); },
+  upstairs: stairClip(1),
+  downstairs: stairClip(-1),
+  climb: p => { const u = (p / (2 * Math.PI)) % 1, T = .3, D = .42, cyc = uu => { if (uu < .6) return [uu / .6, 0]; const s = (uu - .6) / .4; return [1 - SS(s), Math.sin(Math.PI * s)]; };
+    const arm = u0 => { const [dn, l] = cyc((u + u0) % 1), tz = .5 - .06 * l - .55 * Math.sin(T), ty = .72 - D * dn + .05 * l - .55 * Math.cos(T), [h, k] = IK(.3, .27, -tz, ty); return [-h - T, -k]; };
+    const leg = u0 => { const [dn, l] = cyc((u + u0) % 1), [h, k] = IK(.46, .44, .36 - .1 * l, -.124 - D * dn + .05 * l); return [h, k]; };
+    const [sR, eR] = arm(0), [sL, eL] = arm(.5), [hL, kL] = leg(0), [hR, kR] = leg(.5);
+    return P({ torso: T, head: -.6, hand: .8, shR: sR, elR: eR, shL: sL, elL: eL, hipL: hL, kneeL: kL, hipR: hR, kneeR: kR, ankL: -(hL + kL), ankR: -(hR + kR), hipY: 1.3, mix: 1, cl: { u, hipW: 1.3 } }); },
+  stand: () => stand,
+  squat: p => { const u = (p / (2 * Math.PI)) % 1, e = SS(u / .4) * (1 - SS((u - .58) / .38)); return lerp(stand, squat, e); },
+  kneel: p => { const u = (p / (2 * Math.PI)) % 1, e = SS(u / .4) * (1 - SS((u - .58) / .38)); return lerp(stand, kneel, e); },
+  walk: p => { const A = .45, s = Math.sin(p), b = q => .12 + .65 * (.5 - .5 * Math.sin(q - 1.07));
+    return P({ torso: .08, hipR: -A * s, kneeR: b(p), hipL: A * s, kneeL: b(p + Math.PI), shR: .5 * s, shL: -.5 * s, elL: -.35, elR: -.35 }); },
+  run: p => { const A = .8, s = Math.sin(p), b = q => .45 + 1.2 * (.5 - .5 * Math.sin(q - 1.07));
+    return P({ hand: .95, torso: .3, head: -.25, hipR: -A * s - .1, kneeR: b(p), hipL: A * s - .1, kneeL: b(p + Math.PI), shR: 1.0 * s, shL: -1.0 * s, elL: -1.6, elR: -1.6 }); },
+  crawl: p => { const s = Math.sin(p), c = Math.sin(p + Math.PI);
+    return P({ hand: 0, pitch: 1.4, torso: 0, head: -.7, hipL: -1.4 + .45 * s, kneeL: 1.4 + .3 * Math.max(0, -s), hipR: -1.4 + .45 * c, kneeR: 1.4 + .3 * Math.max(0, -c),
+      shR: -1.4 + .45 * s, shL: -1.4 + .45 * c, elL: -.1, elR: -.1, ankL: 1.5, ankR: 1.5 }); },
+  vault: p => {
+    const u = (p / (2 * Math.PI)) % 1, S = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, m = (a, b, t) => a + (b - a) * t;
+    const wz = 2.2 - 3.6 * u, r = clips.run(p * 4.2);
+    const tuck = S((u - .26) / .1) * (1 - S((u - .62) / .1)), reach = S((u - .22) / .1) * (1 - S((u - .66) / .08)), ct = S((u - .30) / .04) * (1 - S((u - .63) / .04));
+    const q = { ...r };
+    q.hipL = m(r.hipL, -1.6, tuck); q.hipR = m(r.hipR, -1.6, tuck); q.kneeL = m(r.kneeL, 2.7, tuck); q.kneeR = m(r.kneeR, 2.7, tuck);
+    q.torso = m(r.torso, 1.2, reach); q.head = m(r.head, -1, reach);
+    const dz = Math.max(-.6, Math.min(.6, wz - .55 * Math.sin(q.torso))), shv = -Math.asin(dz / .64) - q.torso;
+    q.shL = q.shR = m(r.shL, shv, reach); q.elL = q.elR = m(r.elL, -.08, reach); q.hand = m(r.hand, .4, reach);
+    q.hipY = .9 + Math.sqrt(.4096 - dz * dz) - .55 * Math.cos(q.torso); q.mix = ct; q.wallZ = wz; return q; },
+  jump: p => { const u = (p / (2 * Math.PI)) % 1, S = x => Math.sin(Math.min(1, Math.max(0, x)) * Math.PI / 2);
+    let c, air = 0; if (u < .25) c = S(u / .25); else if (u < .35) c = 1 - S((u - .25) / .1); else if (u < .65) { c = 0; air = Math.sin((u - .35) / .3 * Math.PI) * .55; } else c = .75 * Math.sin((u - .65) / .35 * Math.PI);
+    const fly = P({ torso: .05, hipL: -.5, kneeL: .9, hipR: -.5, kneeR: .9, shL: -2.9, shR: -2.9, elL: -.2, elR: -.2 });
+    const prep = lerp(squat, P({ torso: .5, head: -.4, hipL: -1.5, kneeL: 1.9, hipR: -1.5, kneeR: 1.9, shL: .9, shR: .9, elL: -.2, elR: -.2 }), u < .35 ? 1 : 0);
+    const r = c > 0 ? lerp(u < .35 || u >= .65 ? stand : fly, prep, c) : lerp(stand, fly, air > 0 ? 1 : 0); r.air = air; return r; },
+};
+let mode = 'run', speed = 1, playing = true, t = 0, cur = clips.run(0);
+function apply(q) {
+  for (const s of ['L', 'R']) for (const f of J['fing' + s]) f.n.rotation.z = (s === 'L' ? 1 : -1) * q.hand * f.k;
+  J.body.rotation.x = q.pitch; J.body.rotation.y = q.yaw || 0; J.torso.rotation.y = q.twist || 0;
+  J.shL.rotation.z = .1 - (q.abd || 0); J.shR.rotation.z = -.1 + (q.abd || 0); J.torso.rotation.x = q.torso; J.head.rotation.x = q.head;
+  for (const s of ['L', 'R']) {
+    J['hip' + s].rotation.x = q['hip' + s]; J['knee' + s].rotation.x = q['knee' + s];
+    J['ank' + s].rotation.x = q['ank' + s] ?? -(q['hip' + s] + q['knee' + s]) * .7;
+    J['sh' + s].rotation.x = q['sh' + s]; J['el' + s].rotation.x = q['el' + s];
+  }
+  root.position.y = 0; g.updateMatrixWorld(true);
+  root.position.y = -new THREE.Box3().setFromObject(root).min.y + (q.air || 0);
+  if (q.mix) root.position.y += ((q.hipY - .93) - root.position.y) * q.mix;
+  stairs.visible = mode === 'upstairs' || mode === 'downstairs'; climbG.visible = mode === 'climb'; gun.visible = mode === 'shoot'; flash.visible = !!q.flash && mode === 'shoot';
+  if (q.st) { const S = q.st; for (const [k, m] of treads) { const y = S.y0 + S.s * (k * S.r - 2 * S.r * S.u); m.visible = y > .02; m.scale.y = Math.max(y, .001); m.position.set(0, y / 2, S.z0 + k * S.d - 2 * S.d * S.u); } }
+  if (q.cl) for (const [k, m] of ledges) { const y = q.cl.hipW + .82 + k * .35 - .7 * q.cl.u; m.visible = y > .05 && y < 3.9; m.position.set(0, y - .025, .57); }
+  wall.visible = mode === 'vault'; if (q.wallZ !== undefined) wall.position.z = q.wallZ;
+}
+const ctrls = [['hand', 'Hand curl', 0, 1.3], ['torso', 'Torso', -.6, 1.4], ['hipL', 'Hip L', -2.3, 1], ['hipR', 'Hip R', -2.3, 1], ['kneeL', 'Knee L', 0, 2.5], ['kneeR', 'Knee R', 0, 2.5], ['shL', 'Shoulder L', -3.1, 1.5], ['shR', 'Shoulder R', -3.1, 1.5], ['elL', 'Elbow L', -2.6, 0], ['elR', 'Elbow R', -2.6, 0]];
+const bar = document.createElement('div'); bar.id = 'bar'; document.body.appendChild(bar);
+const names = ['stand', 'walk', 'run', 'squat', 'kneel', 'crawl', 'jump', 'vault', 'box', 'guard', 'shoot', 'kick', 'upstairs', 'downstairs', 'climb'];
+const btns = {};
+const setMode = m => { mode = m; for (const n in btns) btns[n].classList.toggle('on', n === m); };
+names.forEach(n => { const b = document.createElement('button'); b.textContent = n[0].toUpperCase() + n.slice(1); b.onclick = () => { setMode(n); playing = true; pp.textContent = 'Pause'; }; bar.appendChild(b); btns[n] = b; });
+const pp = document.createElement('button'); pp.textContent = 'Pause'; pp.onclick = () => { playing = !playing; pp.textContent = playing ? 'Pause' : 'Play'; }; bar.appendChild(pp);
+const panel = document.createElement('div'); panel.id = 'panel';
+panel.innerHTML = '<h4 style="display:flex;justify-content:space-between">Joints <span id="tog" style="padding:2px 8px">–</span></h4><div class="body"><label>Speed<input id="spd" type="range" min=".2" max="2.5" step=".05" value="1"></label><hr>' + ctrls.map(c => '<label>' + c[1] + '<input data-k="' + c[0] + '" type="range" min="' + c[2] + '" max="' + c[3] + '" step=".01"></label>').join('') + '<div style="margin-top:6px;opacity:.7">Drag a joint to pose manually (rad).</div></div>';
+document.body.appendChild(panel);
+panel.querySelector('#tog').onclick = () => panel.classList.toggle('min');
+panel.querySelector('#spd').oninput = e => speed = +e.target.value;
+const sliders = [...panel.querySelectorAll('[data-k]')];
+sliders.forEach(s => s.oninput = () => { if (mode !== 'manual') { cur = { ...cur }; delete cur.ankL; delete cur.ankR; cur.air = 0; cur.mix = 0; cur.flash = false; setMode('manual'); } cur[s.dataset.k] = +s.value; apply(cur); });
+setMode('run');
+let last = performance.now();
+function tick(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (mode !== 'manual') {
+    if (playing) t += dt * speed * (mode === 'jump' ? 4.2 : mode === 'vault' ? 2.6 : mode === 'squat' || mode === 'kneel' ? 1.6 : mode === 'box' ? 2.6 : mode === 'guard' ? 2.2 : mode === 'shoot' ? 2.4 : mode === 'kick' ? 2 : mode === 'upstairs' || mode === 'downstairs' ? 6 : mode === 'climb' ? 3.5 : mode === 'run' ? 11 : mode === 'walk' ? 6 : mode === 'crawl' ? 5 : 3);
+    cur = clips[mode](t); apply(cur);
+  }
+  for (const s of sliders) if (document.activeElement !== s) s.value = cur[s.dataset.k];
+  requestAnimationFrame(tick);
+}
+apply(cur);
+stage.setObject(g);
+const vbar = document.createElement('div'); vbar.id = 'bar'; vbar.style.cssText = 'bottom:auto;top:12px;'; document.body.appendChild(vbar);
+const views = { Side: [4.6, 1.1, 0], Front: [0, 1.1, 4.6], Back: [0, 1.1, -4.6], '3/4': [3.2, 1.8, 3.2] };
+const vbtn = {};
+const setView = n => { const v = views[n], c = stage._camera, k = stage._controls; k.target.set(0, .9, 0); c.position.set(...v); c.near = .05; c.far = 100; c.updateProjectionMatrix(); k.update(); for (const x in vbtn) vbtn[x].classList.toggle('on', x === n); };
+for (const n in views) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => setView(n); vbar.appendChild(b); vbtn[n] = b; }
+setView('Side');
+requestAnimationFrame(tick);
+</script>
+</body></html>
