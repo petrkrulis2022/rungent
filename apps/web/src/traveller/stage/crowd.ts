@@ -9,7 +9,7 @@ import * as THREE from "three";
 import type { Obstacle, WirePerson } from "@rundown/traveller";
 import { buildHuman, seeded, streetLook, type Human } from "./human";
 import { GAP, gaitOf, Mover, type BodyState } from "./motion";
-import type { Surface } from "./surface";
+import type { Footing } from "./surface";
 
 interface Figure {
   human: Human;
@@ -47,11 +47,11 @@ export class Crowd {
   readonly shown: Array<{ id: string; name: string; role: WirePerson["role"]; real: boolean; say?: string; head: THREE.Vector3; dist: number }> = [];
   private readonly figures = new Map<string, Figure>();
   private readonly knots = new Map<string, { o: Obstacle; people: Stander[] }>();
-  private readonly surface: Surface;
+  private readonly surface: Footing;
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), 1.4);
   private frame = 0;
 
-  constructor(surface: Surface) {
+  constructor(surface: Footing) {
     this.surface = surface;
   }
 

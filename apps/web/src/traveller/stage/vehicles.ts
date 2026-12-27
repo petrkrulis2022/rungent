@@ -8,7 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Vehicle, WireCar } from "@rundown/traveller";
 import { PEDALS, WHEEL, type Door, type Mover } from "./motion";
 import { METAL, Shape, solidMaterial } from "./shape";
-import type { Surface } from "./surface";
+import type { Footing } from "./surface";
 
 const CDN = "https://polyfork.dev/cdn/";
 const CAR = "small-hatchback-car-7e8ab3";
@@ -232,9 +232,9 @@ export class Garage {
   private readonly own = new Map<string, { kind: "car" | "bike"; car?: CarParts; bike?: BikeParts; spin: number; pedal: number; up: number; last: number; model: THREE.Group }>();
   private readonly traffic = new Map<string, CarParts & { spin: number }>();
   private readonly shells = new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry | null, THREE.BufferGeometry | null]>();
-  private readonly surface: Surface;
+  private readonly surface: Footing;
 
-  constructor(surface: Surface) {
+  constructor(surface: Footing) {
     this.surface = surface;
     const loader = new GLTFLoader();
     void loader

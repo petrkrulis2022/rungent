@@ -129,12 +129,16 @@ describe("the traveller's server", () => {
   }, 20_000);
 
   it("lets the browser keep only the exact scene it asked for", async () => {
-    const { scene } = tv.last("hello")!;
-    const named = await send("GET", `scene?v=${encodeURIComponent(scene)}`);
+    const { scene, pieces } = tv.last("hello")!;
+    const one = pieces.has.indexOf("1");
+    const piece = `piece=${one % pieces.cols},${Math.floor(one / pieces.cols)}`;
+    const named = await send("GET", `scene?${piece}&v=${encodeURIComponent(scene)}`);
     expect(named.body.id).toBe(scene);
     expect(named.headers.get("cache-control")).toMatch(/max-age/);
-    expect((await send("GET", "scene")).headers.get("cache-control")).toBe("no-store");
-    expect((await send("GET", "scene?v=old")).headers.get("cache-control")).toBe("no-store");
+    expect((await send("GET", `scene?${piece}`)).headers.get("cache-control")).toBe("no-store");
+    expect((await send("GET", `scene?${piece}&v=old`)).headers.get("cache-control")).toBe("no-store");
+    for (const which of ["", "piece=1", "piece=1,x", "piece=-1,0", "piece=1,2,3"]) expect((await send("GET", `scene?${which}`)).status, which).toBe(400);
+    expect((await send("GET", `scene?piece=${pieces.cols},0`)).status).toBe(422);
   }, 20_000);
 
   it("does not tell viewers which player is a hunter, nor where the far ones are", async () => {

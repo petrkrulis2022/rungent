@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import {
   BUSY,
+  calmly,
   describeTask,
   dist2,
   findPlaces,
@@ -49,7 +50,7 @@ import { areaFor, holds, type Area } from "./area.js";
 import { Brain, HERE, listenPlainly, type Heard, type SelfReport } from "./brain.js";
 import { timeLimit } from "./clock.js";
 import { cleanNumber, placeCall, type CallState } from "./phone.js";
-import { around, buildScene } from "./scene.js";
+import { around, Drawing, piecesOf } from "./scene.js";
 import { letGo, loadMemory, logDecisions, saveMemory } from "./store.js";
 import { visits } from "./street.js";
 
@@ -78,8 +79,7 @@ const rounded = (p: LatLng): LatLng => ({ lat: Math.round(p.lat * 1e6) / 1e6, ln
 export class Session {
   private area: Area | null = null;
   private sceneId = "";
-  private drawn: Scene | null = null;
-  private sceneJson: string | null = null;
+  private drawing: Promise<Drawing> | null = null;
   private tr: Traveller | null = null;
   private memory = new Memory();
   private born: MemoryView["born"] = "new";
@@ -155,14 +155,15 @@ export class Session {
     this.send({ type: "notice", text, busy });
   }
 
-  /** Drawable geometry of the area it is in, as JSON text. Built once per area. `near`: only what is around that spot. */
-  async scene(near?: { at: LatLng; r: number }): Promise<{ id: string; json: string }> {
+  /** What there is to draw: one piece of the area he is in, or everything around a spot. */
+  async scene(which: { piece: [number, number] } | { at: LatLng; r: number }): Promise<Scene> {
     await this.ensureAwake();
-    const { world } = this.area!;
-    if (near && !holds(this.area!, [near.at], 0)) throw new Error("That spot is not on the loaded map.");
-    const all = (this.drawn ??= buildScene(this.area!, this.sceneId));
-    const json = near ? JSON.stringify(around(all, world, world.map.frame.toLocal(near.at), near.r)) : (this.sceneJson ??= JSON.stringify(all));
-    return { id: this.sceneId, json };
+    const area = this.area!;
+    if ("at" in which && !holds(area, [which.at], 0)) throw new Error("That spot is not on the loaded map.");
+    const d = await (this.drawing ??= calmly(Drawing.of(area, this.sceneId)));
+    const s = "at" in which ? around(d, area.world, area.world.map.frame.toLocal(which.at), which.r) : d.piece(...which.piece);
+    if (!s) throw new Error("There is nothing to draw there.");
+    return s;
   }
 
   // ================================================================ waking up and moving house
@@ -191,7 +192,7 @@ export class Session {
     this.embody(area, at);
     // Never the same twice, so nobody is shown a street that was drawn by an older version.
     this.sceneId = `${[area.box.south, area.box.west, area.box.north, area.box.east].map((v) => v.toFixed(4)).join("_")}_${Date.now().toString(36)}`;
-    this.drawn = this.sceneJson = null;
+    this.drawing = null;
     for (const l of this.listeners) this.greet(l);
   }
 
@@ -228,17 +229,19 @@ export class Session {
     if (this.quiet) return;
     tr.vehicles = tr.vehicles.filter((v) => dist2(v, tr.me) < 500);
     tr.recallVehicles();
-    for (const kind of ["bike", "car"] as const) if (!tr.vehicles.some((v) => v.kind === kind)) tr.bringVehicle(kind);
+    if (!tr.vehicles.some((v) => v.kind === "bike")) tr.bringVehicle("bike");
+    // In the middle of a pedestrian zone the car stands a few streets away.
+    if (!tr.vehicles.some((v) => v.kind === "car") && !tr.bringVehicle("car")) tr.bringVehicle("car", 320);
   }
 
   /** The piece of the world with these points, unless he was sent somewhere else while it was loading. */
-  private async fetchFor(points: () => LatLng[], marginM?: number): Promise<Area> {
+  private async fetchFor(points: () => LatLng[], marginM?: number, walk?: boolean): Promise<Area> {
     const mine = ++this.orders;
     try {
       for (let i = 0; ; i++) {
         const need = points();
-        if (this.area && holds(this.area, need, marginM)) return this.area;
-        const area = await areaFor(need, (t) => this.notice(t, true), marginM);
+        if (this.area && holds(this.area, need, marginM, walk)) return this.area;
+        const area = await areaFor(need, (t) => this.notice(t, true), marginM, walk);
         if (mine !== this.orders) throw new Error("Somebody sent him elsewhere in the meantime.");
         // He walks on while the map loads. Is he still on it?
         if (holds(area, points(), 40) || i === 2) return area;
@@ -392,7 +395,7 @@ export class Session {
     await this.ensureAwake();
     if (!spec.tasks.length) throw new Error("There is nothing to do in that mission.");
     const goals = spec.tasks.map((t) => t.place.at);
-    const area = await this.fetchFor(() => [this.here(), ...goals]);
+    const area = await this.fetchFor(() => [this.here(), ...goals], undefined, spec.by === "foot");
     if (area !== this.area) this.enter(area, this.here());
     this.trips++;
     if (this.wish) {
@@ -629,15 +632,22 @@ export class Session {
   private async lookUp(q: string, anywhere = false): Promise<{ name: string; at: LatLng } | null> {
     if (withoutContacts(q) !== q || !/^[\p{L}\p{M}\d\s.,'’/()&-]{2,100}$/u.test(q)) return null;
     const h = this.here();
-    const d = 0.02;
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&bounded=${anywhere ? 0 : 1}&viewbox=${h.lng - d * 1.5},${h.lat + d},${h.lng + d * 1.5},${h.lat - d}&q=${encodeURIComponent(q)}`;
+    // First around the corner, then in the rest of the city.
+    for (const d of anywhere ? [0.02] : [0.02, 0.12]) {
+      const hit = await this.ask(`limit=1&bounded=${anywhere ? 0 : 1}&viewbox=${h.lng - d * 1.5},${h.lat + d},${h.lng + d * 1.5},${h.lat - d}&q=${encodeURIComponent(q)}`);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  private async ask(query: string): Promise<{ name: string; at: LatLng } | null> {
     // Their rule is one question a second.
     const wait = this.nextLookUp - Date.now();
     this.nextLookUp = Math.max(Date.now(), this.nextLookUp) + 1100;
     if (wait > 5000) return null;
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     try {
-      const res = await fetch(url, { headers: { "User-Agent": "ar-walker/0.1 (research prototype)", "Accept-Language": "en" }, signal: AbortSignal.timeout(8000) });
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&${query}`, { headers: { "User-Agent": "ar-walker/0.1 (research prototype)", "Accept-Language": "en" }, signal: AbortSignal.timeout(8000) });
       const [hit] = (await res.json()) as Array<{ lat: string; lon: string; name?: string; display_name: string }>;
       return hit ? { name: hit.name || hit.display_name.split(",")[0], at: { lat: Number(hit.lat), lng: Number(hit.lon) } } : null;
     } catch {
@@ -649,7 +659,7 @@ export class Session {
 
   private hello(): Hello {
     const a = this.area!;
-    return { type: "hello", origin: a.world.map.frame.origin, box: a.box, scene: this.sceneId, credits: a.credits, groundSource: a.world.groundSource, brain: this.brain.health, events: this.events.slice(-40), decisions: this.tr!.decisions.slice(-12) };
+    return { type: "hello", origin: a.world.map.frame.origin, box: a.box, scene: this.sceneId, pieces: piecesOf(a), credits: a.credits, groundSource: a.world.groundSource, brain: this.brain.health, events: this.events.slice(-40), decisions: this.tr!.decisions.slice(-12) };
   }
 
   private tick(): Tick {

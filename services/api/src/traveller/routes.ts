@@ -95,10 +95,12 @@ async function handle(what: string, url: URL, req: IncomingMessage, res: ServerR
       return stream(s, req, res);
 
     case "GET scene": {
-      const [lat, lng] = (url.searchParams.get("near") ?? "").split(",");
-      const { id, json: raw } = await s.scene(lng === undefined ? undefined : { at: latLng({ lat, lng }), r: number(url.searchParams.get("r"), 60, 400, 240) });
+      const [near, piece] = ["near", "piece"].map((k) => url.searchParams.get(k)?.split(","));
+      if (!near && !(piece?.length === 2 && piece.every((v) => /^\d{1,3}$/.test(v)))) throw new BadRequest("Which piece of the scene?");
+      const scene = await s.scene(near ? { at: latLng({ lat: near[0], lng: near[1] }), r: number(url.searchParams.get("r"), 60, 400, 240) } : { piece: [Number(piece![0]), Number(piece![1])] });
+      const raw = JSON.stringify(scene);
       // Only the exact scene somebody asked for may be kept. The next one has another name.
-      const keep = url.searchParams.get("v") === id;
+      const keep = url.searchParams.get("v") === scene.id;
       const packed = /gzip/.test(String(req.headers["accept-encoding"] ?? ""));
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": keep ? "private, max-age=3600" : "no-store", ...(packed ? { "Content-Encoding": "gzip" } : {}), ...HEADERS });
       res.end(packed ? await zip(raw, { level: 5 }) : raw);

@@ -1,9 +1,9 @@
 /** Everything built in the street: stairs, bridges, garden walls, the river, lamps, benches and statues. */
 import * as THREE from "three";
-import type { FixtureKind, Scene } from "@rundown/traveller";
+import { clipRing, type BBox, type FixtureKind, type Scene } from "@rundown/traveller";
 import { NOISE_GLSL, noiseTexture } from "./ground";
 import { seeded } from "./human";
-import { BLOCKS, COBBLES, LEAVES, METAL, PLAIN, Shape, Shapes, SLABS, solidMaterial, WOOD, type V3 } from "./shape";
+import { BLOCKS, COBBLES, LEAVES, METAL, PLAIN, Shape, Shapes, shared, SLABS, solidMaterial, WOOD, type V3 } from "./shape";
 import { inRing, type Surface } from "./surface";
 
 const C = (c: string, k = 1) => new THREE.Color(c).multiplyScalar(k);
@@ -17,7 +17,7 @@ const HEDGE = C("#5c7a3f");
 /** Where streets cut through something long and thin: the pieces of a→b that stay solid. */
 class Crossings {
   private readonly cells = new Map<number, Array<Scene["ways"][number]>>();
-  constructor(scene: Scene) {
+  constructor(scene: Pick<Scene, "ways">) {
     for (const w of scene.ways) {
       const [ax, , az, bx, , bz] = w.p;
       for (let i = Math.floor((Math.min(ax, bx) - 1) / 24); i <= Math.floor((Math.max(ax, bx) + 1) / 24); i++)
@@ -71,10 +71,13 @@ class Crossings {
   }
 }
 
-export function buildStairs(surface: Surface): THREE.Mesh[] {
+/** `own`: only those with their middle in here. */
+export function buildStairs(surface: Surface, own?: BBox): THREE.Mesh[] {
   const shapes = new Shapes();
   const riser = C("#8f8676");
   for (const s of surface.stairs) {
+    const [x, z] = [s.ax + (s.dx * s.len) / 2, s.az + (s.dz * s.len) / 2];
+    if (own && !(x >= own.minX && x < own.maxX && z >= own.minZ && z < own.maxZ)) continue;
     const shape = shapes.at(s.ax, s.az);
     const td = s.len / s.n;
     const rise = (s.high - s.low) / s.n;
@@ -98,7 +101,7 @@ export function buildStairs(surface: Surface): THREE.Mesh[] {
   return shapes.meshes(solidMaterial(), "stairs");
 }
 
-export function buildBridges(scene: Scene, surface: Surface): THREE.Mesh[] {
+export function buildBridges(scene: Pick<Scene, "ways" | "decks" | "water">, surface: Surface): THREE.Mesh[] {
   const shapes = new Shapes();
   const ways = new Crossings(scene);
   const waterAt = (x: number, z: number) => scene.water.find((w) => inRing(x, z, w.o))?.y;
@@ -110,6 +113,9 @@ export function buildBridges(scene: Scene, surface: Surface): THREE.Mesh[] {
     if (area < 0) ring = ring.reverse();
     const shape = shapes.at(ring[0][0], ring[0][2]);
     const flat = ring.map((p) => new THREE.Vector2(p[0], p[2]));
+    // Paved like the widest street that runs over it.
+    const main = scene.ways.reduce<Scene["ways"][number] | null>((best, w) => (w.d && w.w > (best?.w ?? 0) && inRing((w.p[0] + w.p[3]) / 2, (w.p[2] + w.p[5]) / 2, d, 3) ? w : best), null);
+    const [paving, kind] = main?.s === "asphalt" ? [C("#6b6b6e"), PLAIN] : [C("#8f8981"), COBBLES];
     const height = (x: number, z: number, or: number) => surface.deck(x, z, or, 14) ?? or;
     const surf = (a: V3, b: V3, c: V3, depth: number) => {
       const l = [Math.hypot(a[0] - b[0], a[2] - b[2]), Math.hypot(b[0] - c[0], b[2] - c[2]), Math.hypot(c[0] - a[0], c[2] - a[2])];
@@ -125,7 +131,7 @@ export function buildBridges(scene: Scene, surface: Surface): THREE.Mesh[] {
       }
       const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0;
       const [p, q] = up ? [b, c] : [c, b];
-      shape.tri(a, p, q, [0, 1, 0], [a[0], a[2], p[0], p[2], q[0], q[2]], C("#8f8981"), COBBLES);
+      shape.tri(a, p, q, [0, 1, 0], [a[0], a[2], p[0], p[2], q[0], q[2]], paving, kind);
       shape.tri([a[0], a[1] - 1.1, a[2]], [q[0], q[1] - 1.1, q[2]], [p[0], p[1] - 1.1, p[2]], [0, -1, 0], [a[0], a[2], q[0], q[2], p[0], p[2]], DARK_STONE, PLAIN);
     };
     ring = ring.map((p) => [p[0], height(p[0], p[2], p[1]), p[2]] as V3);
@@ -299,7 +305,9 @@ export function buildWalls(scene: Scene, surface: Surface): THREE.Mesh[] {
   return [...shapes.meshes(solidMaterial(), "garden walls"), ...fences.meshes(fenceMaterial(), "fences")];
 }
 
+let iron: THREE.Material | null = null;
 function fenceMaterial(): THREE.Material {
+  if (iron) return iron;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2, side: THREE.DoubleSide, transparent: true, depthWrite: false });
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vM;").replace("#include <project_vertex>", "#include <project_vertex>\nvM = uv;");
@@ -316,7 +324,7 @@ function fenceMaterial(): THREE.Material {
         if (diffuseColor.a < 0.01) discard; }`,
     );
   };
-  return m;
+  return (iron = m);
 }
 
 /** Bars of a fence throw no solid shadow. */
@@ -324,49 +332,66 @@ export function softenShadows(meshes: THREE.Mesh[]) {
   for (const m of meshes) if (m.name === "fences") m.castShadow = false;
 }
 
-export class Water {
-  readonly group = new THREE.Group();
-  private readonly time = { value: 0 };
+/** Seconds, for the waves. */
+export const waterTime = { value: 0 };
+let water: THREE.MeshStandardMaterial | null = null;
+function waterMaterial(): THREE.MeshStandardMaterial {
+  if (water) return water;
+  const m = new THREE.MeshStandardMaterial({ color: "#3c4b45", roughness: 0.07, metalness: 0, envMapIntensity: 1.25 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uT = waterTime;
+    s.uniforms.uNoise = { value: noiseTexture() };
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW;").replace("#include <project_vertex>", "#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `#include <common>
+        varying vec3 vW; uniform float uT;
+        ${NOISE_GLSL}
+        vec2 wn(vec2 p) { float h = vnoise(p); return vec2(vnoise(p + vec2(0.12, 0.0)) - h, vnoise(p + vec2(0.0, 0.12)) - h) / 0.12; }`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        /* glsl */ `{ vec2 p = vW.xz; float far = length(vViewPosition);
+          vec2 g = wn(p * 0.35 + vec2(uT * 0.25, uT * 0.1)) * 0.05 + wn(p * 1.1 - vec2(uT * 0.5, -uT * 0.35)) * 0.045 + wn(p * 3.3 + vec2(uT * 0.8, uT * 1.1)) * 0.03 * (1.0 - smoothstep(20.0, 90.0, far));
+          normal = normalize(mat3(viewMatrix) * normalize(vec3(-g.x, 1.0, -g.y))); }`,
+      )
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor += 0.16 * smoothstep(40.0, 400.0, length(vViewPosition));");
+  };
+  return (water = m);
+}
 
-  constructor(scene: Scene) {
-    const m = new THREE.MeshStandardMaterial({ color: "#3c4b45", roughness: 0.07, metalness: 0, envMapIntensity: 1.25 });
-    m.onBeforeCompile = (s) => {
-      s.uniforms.uT = this.time;
-      s.uniforms.uNoise = { value: noiseTexture() };
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW;").replace("#include <project_vertex>", "#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-      s.fragmentShader = s.fragmentShader
-        .replace(
-          "#include <common>",
-          /* glsl */ `#include <common>
-          varying vec3 vW; uniform float uT;
-          ${NOISE_GLSL}
-          vec2 wn(vec2 p) { float h = vnoise(p); return vec2(vnoise(p + vec2(0.12, 0.0)) - h, vnoise(p + vec2(0.0, 0.12)) - h) / 0.12; }`,
-        )
-        .replace(
-          "#include <normal_fragment_maps>",
-          /* glsl */ `{ vec2 p = vW.xz; float far = length(vViewPosition);
-            vec2 g = wn(p * 0.35 + vec2(uT * 0.25, uT * 0.1)) * 0.05 + wn(p * 1.1 - vec2(uT * 0.5, -uT * 0.35)) * 0.045 + wn(p * 3.3 + vec2(uT * 0.8, uT * 1.1)) * 0.03 * (1.0 - smoothstep(20.0, 90.0, far));
-            normal = normalize(mat3(viewMatrix) * normalize(vec3(-g.x, 1.0, -g.y))); }`,
-        )
-        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor += 0.16 * smoothstep(40.0, 400.0, length(vViewPosition));");
+/** `own`: what lies outside belongs to the next piece of town. A river comes in tilted a little, the way it falls. */
+export function buildWater(scene: Pick<Scene, "water">, own?: BBox): THREE.Mesh[] {
+  return scene.water.flatMap((w) => {
+    const ring = (o: number[]) => {
+      const all = Array.from({ length: o.length / 2 }, (_, i) => ({ x: o[i * 2], z: o[i * 2 + 1] }));
+      return (own ? clipRing(all, own) : all).map((p) => new THREE.Vector2(p.x, -p.z));
     };
-    for (const w of scene.water) {
-      const ring = (o: number[]) => Array.from({ length: o.length / 2 }, (_, i) => new THREE.Vector2(o[i * 2], -o[i * 2 + 1]));
-      const shape = new THREE.Shape(ring(w.o));
-      for (const h of w.holes ?? []) shape.holes.push(new THREE.Path(ring(h)));
-      const g = new THREE.ShapeGeometry(shape);
-      g.rotateX(-Math.PI / 2);
-      const mesh = new THREE.Mesh(g, m);
-      mesh.position.y = w.y;
-      mesh.receiveShadow = true;
-      mesh.name = "water";
-      this.group.add(mesh);
+    const outer = ring(w.o);
+    if (outer.length < 3) return [];
+    const shape = new THREE.Shape(outer);
+    for (const h of w.holes ?? []) {
+      const hole = ring(h);
+      if (hole.length > 2) shape.holes.push(new THREE.Path(hole));
     }
-  }
-
-  update(t: number) {
-    this.time.value = t;
-  }
+    const g = new THREE.ShapeGeometry(shape);
+    g.rotateX(-Math.PI / 2);
+    if (own && w.at) {
+      const [nw, ne, sw, se] = w.at;
+      const p = g.getAttribute("position");
+      for (let i = 0; i < p.count; i++) {
+        const u = (p.getX(i) - own.minX) / (own.maxX - own.minX);
+        const v = (p.getZ(i) - own.minZ) / (own.maxZ - own.minZ);
+        p.setY(i, (nw * (1 - u) + ne * u) * (1 - v) + (sw * (1 - u) + se * u) * v);
+      }
+    } else g.translate(0, w.y, 0);
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, waterMaterial());
+    mesh.receiveShadow = true;
+    mesh.name = "water";
+    return [mesh];
+  });
 }
 
 // ------------------------------------------------------------- street furniture
@@ -483,9 +508,35 @@ function figure(s: Shape, y: number, r: () => number) {
 
 export const glowUniform = { value: 0 };
 
-export function buildFurniture(scene: Scene): THREE.Group {
+const shapes = new Map<string, readonly [THREE.BufferGeometry, THREE.BufferGeometry | null]>();
+/** Every lamp in town is the same lamp. */
+function shapeOf(kind: string) {
+  let pair = shapes.get(kind);
+  if (!pair) {
+    const s = new Shape();
+    const g = new Shape();
+    const [, name, version] = /^([a-z_]+)(\d*)$/.exec(kind)!;
+    MAKE[name as Drawn](s, g, Number(version) || 0);
+    pair = [shared(s.geometry()), g.empty ? null : shared(g.geometry())];
+    shapes.set(kind, pair);
+  }
+  return pair;
+}
+
+let lit: THREE.MeshStandardMaterial | null = null;
+function glowMaterial(): THREE.MeshStandardMaterial {
+  if (lit) return lit;
+  lit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, emissive: "#ffffff", emissiveIntensity: 1 });
+  lit.onBeforeCompile = (s) => {
+    s.uniforms.uGlow = glowUniform;
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uGlow;").replace("#include <emissivemap_fragment>", "totalEmissiveRadiance = diffuseColor.rgb * (0.18 + uGlow * 2.2);");
+  };
+  return lit;
+}
+
+export function buildFurniture(scene: Pick<Scene, "props">): THREE.Group {
   const group = new THREE.Group();
-  const CELL = 210;
+  const CELL = 192;
   const cells = new Map<string, Array<{ p: Scene["props"][number]; i: number }>>();
   scene.props.forEach((p, i) => {
     if (p.k === "tree") return;
@@ -496,27 +547,14 @@ export function buildFurniture(scene: Scene): THREE.Group {
     if (l) l.push({ p, i });
     else cells.set(k, [{ p, i }]);
   });
-  const shapes = new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry | null]>();
-  const lit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, emissive: "#ffffff", emissiveIntensity: 1 });
-  lit.onBeforeCompile = (s) => {
-    s.uniforms.uGlow = glowUniform;
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uGlow;").replace("#include <emissivemap_fragment>", "totalEmissiveRadiance = diffuseColor.rgb * (0.18 + uGlow * 2.2);");
-  };
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const one = new THREE.Vector3(1, 1, 1);
   const Y = new THREE.Vector3(0, 1, 0);
   for (const [k, list] of cells) {
     const kind = k.split("|")[0];
-    let pair = shapes.get(kind);
-    if (!pair) {
-      const s = new Shape();
-      const g = new Shape();
-      const [, name, version] = /^([a-z_]+)(\d*)$/.exec(kind)!;
-      MAKE[name as Drawn](s, g, Number(version) || 0);
-      shapes.set(kind, (pair = [s.geometry(), g.empty ? null : g.geometry()]));
-    }
-    for (const [geometry, material] of [[pair[0], solidMaterial()], [pair[1], lit]] as const) {
+    const [solid, glow] = shapeOf(kind);
+    for (const [geometry, material] of [[solid, solidMaterial()], [glow, glowMaterial()]] as const) {
       if (!geometry) continue;
       const im = new THREE.InstancedMesh(geometry, material, list.length);
       // Models face north (−z), like a heading of zero.

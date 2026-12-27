@@ -8,7 +8,8 @@
  *
  * `prepare.ts --heights` measures ground, bridges and roofs of every stored area again.
  */
-import { boxAround, measureStored, prepare } from "./area.js";
+import { measureStored, prepare } from "./area.js";
+import { boxAround } from "./sources.js";
 
 if (process.argv.includes("--heights")) {
   for (const line of await measureStored()) console.log(line);

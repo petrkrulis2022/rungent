@@ -80,6 +80,5 @@ describe("house corners", () => {
     const seen = inSight(all, { x: 12, y: 1.5, z: 0 }, (...a) => houses.sight(...a));
     const xs = seen.map((c) => `${c.x},${c.z}`).sort();
     expect(xs).toEqual(["0,-10", "15,-10", "30,-10"]);
-    houses.dispose();
   });
 });

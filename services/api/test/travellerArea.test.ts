@@ -2,10 +2,11 @@ import { describe, it, expect, vi, afterAll, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import { deflateSync, gunzipSync, gzipSync } from "node:zlib";
 import { haversineMeters } from "@rundown/shared";
-import { buildWorld, Frame, parseOsm, sampleGrid, type GroundQuality, type HeightGrid, type LatLng, type OsmRaw, type Scene } from "@rundown/rungent-ai/traveller";
-import { boxAround, contains, slim } from "../src/traveller/area";
+import { buildWorld, finish, Frame, parseOsm, sampleGrid, type GroundQuality, type HeightGrid, type LatLng, type OsmRaw, type Scene } from "@rundown/rungent-ai/traveller";
+import { contains, type Area } from "../src/traveller/area";
 import { decodePng } from "../src/traveller/png";
-import { buildScene } from "../src/traveller/scene";
+import { Drawing } from "../src/traveller/scene";
+import { boxAround, slim } from "../src/traveller/sources";
 
 // Read when area.ts is loaded, so it has to be there before the imports above run.
 const dir = await vi.hoisted(async () => {
@@ -295,7 +296,7 @@ describe("areaFor", () => {
   it("refuses to take in half a country, before asking anybody", async () => {
     const asked = publicServers({ map: oneStreet() });
     const { areaFor } = await freshStart();
-    await expect(areaFor([TOWN, { lat: TOWN.lat + 0.05, lng: TOWN.lng }])).rejects.toThrow("That is 5.9 km across.");
+    await expect(areaFor([TOWN, { lat: TOWN.lat + 0.2, lng: TOWN.lng }])).rejects.toThrow("That is 22 km away.");
     expect(asked).toEqual([]);
   });
 
@@ -326,7 +327,7 @@ describe("ground heights", () => {
 
     const { areaFor } = await freshStart();
     const { world } = await areaFor([TOWN]);
-    for (const p of spotsAround(TOWN)) expect(Math.abs(sampleGrid(world.ground, world.map.frame.toLocal(p)) - ground(p))).toBeLessThan(0.0105);
+    for (const p of spotsAround(TOWN)) expect(Math.abs(world.ground.at(world.map.frame.toLocal(p)) - ground(p))).toBeLessThan(0.0105);
   });
 
   it("from worldwide tiles end up where they belong, also where four tiles meet", async () => {
@@ -339,7 +340,7 @@ describe("ground heights", () => {
     const tiles = asked.map((url) => url.pathname).filter((path) => path.includes("terrarium"));
     expect(tiles.map((path) => path.split("/").slice(-2).join("/")).sort()).toEqual(["8936/5680.png", "8936/5681.png", "8937/5680.png", "8937/5681.png"]);
     // Ten metres in the wrong direction would be a metre too high or too low.
-    for (const p of spotsAround(corner)) expect(Math.abs(sampleGrid(world.ground, world.map.frame.toLocal(p)) - ground(p))).toBeLessThan(0.1);
+    for (const p of spotsAround(corner)) expect(Math.abs(world.ground.at(world.map.frame.toLocal(p)) - ground(p))).toBeLessThan(0.1);
   });
 });
 
@@ -465,8 +466,11 @@ describe("slim", () => {
 
 /** The scene of a sketched map on ground that changes from west to east. */
 function sceneOf(raw: OsmRaw, ground: (e: number) => number = () => 200, quality?: GroundQuality): Scene {
+  return drawn(raw, ground, quality).cut();
+}
+function drawn(raw: OsmRaw, ground: (e: number) => number = () => 200, quality?: GroundQuality): Drawing {
   const world = buildWorld(raw, TOWN, (p) => ground(metres(p).e), "a test", quality);
-  return buildScene({ box: boxAround([TOWN], 500), world, credits: [] }, "test");
+  return finish(Drawing.of({ box: boxAround([TOWN], 500), world, credits: [] }, "test"));
 }
 
 /** The ground of a scene, read the way a viewer reads it. */
@@ -479,7 +483,7 @@ function groundOf({ ground: { base, data, ...grid } }: Scene): (e: number, n: nu
 /** Both ends and the middle of a piece of street: east, north, height. */
 const along = ({ p: [ax, ay, az, bx, by, bz] }: Scene["ways"][number]) => [0, 0.5, 1].map((t) => ({ e: ax + (bx - ax) * t, n: -(az + (bz - az) * t), y: ay + (by - ay) * t }));
 
-describe("buildScene", () => {
+describe("the drawing", () => {
   /** West, east, south and north end of every house drawn. */
   const sizes = (scene: Scene) =>
     scene.buildings.map(({ o }) => {
@@ -636,4 +640,156 @@ describe("buildScene", () => {
     const [pond] = sceneOf(raw, (e) => 200 + e * 0.05, { precise: true }).water;
     expect(pond.y).toBeCloseTo(200, 1);
   });
+});
+
+describe("the drawing in pieces", () => {
+  /** A town 1.2 km wide: a street on a bridge over a river, a long wall, houses and trees everywhere. */
+  function wide() {
+    const { raw, dot, way, block } = sketch();
+    way({ highway: "residential", surface: "asphalt" }, [-600, 0], [-60, 0]);
+    way({ highway: "residential", surface: "asphalt", bridge: "yes" }, [-60, 0], [60, 0]);
+    way({ highway: "residential", surface: "asphalt" }, [60, 0], [600, 0]);
+    way({ highway: "footway" }, [-600, 200], [600, 230]);
+    way({ highway: "footway" }, [-600, -300], [600, -330]);
+    way({ man_made: "bridge" }, [-60, -6], [60, -6], [60, 6], [-60, 6], [-60, -6]);
+    way({ natural: "water", water: "river" }, [-40, -900], [40, -900], [40, 900], [-40, 900], [-40, -900]);
+    way({ barrier: "wall", height: "2" }, [-580, 100], [-90, 160]);
+    for (let e = -590; e < 580; e += 45) for (const n of [20, 60, -40, 250, -200]) if (Math.abs(e + 10) > 90) block({ building: "yes", height: "12" }, e, n, 24, 18);
+    for (let e = -580; e < 580; e += 70) dot(e, 12, { natural: "tree" });
+    const d = drawn(raw, (e) => 200 + e * 0.004 - (Math.abs(e) < 40 ? 9 : 0), { precise: true });
+    const pieces = Array.from({ length: d.pieces.cols * d.pieces.rows }, (_, k) => d.piece(k % d.pieces.cols, Math.floor(k / d.pieces.cols))!);
+    return { d, pieces, whole: d.cut() };
+  }
+  const { d, pieces, whole } = wide();
+  const long = (w: Scene["walls"][number]) => w.p.reduce((sum, _, i) => (i > 1 && i % 2 === 0 ? sum + Math.hypot(w.p[i] - w.p[i - 2], w.p[i + 1] - w.p[i - 1]) : sum), 0);
+
+  it("has every house, tree and wall in exactly one of them", () => {
+    expect(pieces.length).toBeGreaterThan(6);
+    expect(whole.buildings.length).toBeGreaterThan(80);
+    const own = pieces.flatMap((s) => s.buildings.filter((b) => !b.n));
+    expect(own.map((b) => String(b.o)).sort()).toEqual(whole.buildings.map((b) => String(b.o)).sort());
+    expect(pieces.flatMap((s) => s.trees)).toHaveLength(whole.trees.length);
+    const edge = 1; // a wall can end beyond the last piece
+    expect(Math.abs(pieces.flatMap((s) => s.walls).reduce((sum, w) => sum + long(w), 0) - whole.walls.reduce((sum, w) => sum + long(w), 0))).toBeLessThan(edge);
+  });
+
+  it("knows about the houses that reach in from next door, and about every street that touches it", () => {
+    const guests = pieces.flatMap((s) => s.buildings.filter((b) => b.n));
+    expect(guests.length).toBeGreaterThan(0);
+    for (const s of pieces) {
+      const [x0, z0, x1, z1] = s.core!;
+      const inside = whole.ways.filter(({ p }) => [0, 0.25, 0.5, 0.75, 1].some((t) => p[0] + (p[3] - p[0]) * t > x0 && p[0] + (p[3] - p[0]) * t < x1 && p[2] + (p[5] - p[2]) * t > z0 && p[2] + (p[5] - p[2]) * t < z1));
+      for (const w of inside) expect(s.ways).toContainEqual(w);
+    }
+  });
+
+  it("lays the ground without a step from one to the next", () => {
+    const height = groundOf(whole);
+    for (const s of pieces) {
+      const g = groundOf(s);
+      const [x0, z0, x1, z1] = s.core!;
+      for (const t of [0, 0.31, 0.77, 1]) for (const [x, z] of [[x0, z0 + (z1 - z0) * t], [x1, z0 + (z1 - z0) * t], [x0 + (x1 - x0) * t, z0], [x0 + (x1 - x0) * t, z1]]) if (x < 600 && Math.abs(z) < 300) expect(Math.abs(g(x, -z) - height(x, -z))).toBeLessThan(0.021);
+    }
+  });
+
+  it("lets a river carry on where the last piece ended", () => {
+    const at = new Map<string, number[]>();
+    for (const s of pieces) for (const w of s.water) if (w.at) [[0, 1], [2, 1], [0, 3], [2, 3]].forEach(([x, z], i) => { const k = `${s.core![x]},${s.core![z]}`; at.set(k, [...(at.get(k) ?? []), w.at![i]]); });
+    const shared = [...at.values()].filter((v) => v.length > 1);
+    expect(shared.length).toBeGreaterThan(1);
+    for (const v of shared) expect(new Set(v).size).toBe(1);
+    for (const [y] of shared) expect(Math.abs(y - 191)).toBeLessThan(0.3);
+  });
+
+  it("draws a bridge once, whole, with the river below it", () => {
+    const bridges = pieces.flatMap((s) => s.bridges!);
+    expect(bridges).toHaveLength(1);
+    expect(bridges[0].decks).toEqual(whole.decks);
+    expect(bridges[0].water).toHaveLength(1);
+    const { minX, minZ, step, cols, rows } = bridges[0].ground;
+    expect([minX < -60, minZ < -6, minX + (cols - 1) * step > 60, minZ + (rows - 1) * step > 6]).toEqual([true, true, true, true]);
+  });
+
+  it("has nothing outside its rows and columns", () => {
+    const { cols, rows } = d.pieces;
+    for (const [i, j] of [[-1, 0], [cols, 0], [0, rows], [0, -1], [0.5, 0]]) expect(d.piece(i, j)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- across town
+
+describe("a trip across town", () => {
+  const at = (e: number, n: number) => new Frame(TOWN).toLatLng({ x: e, z: -n });
+  /** A main street 6 km to the east, side streets and a house beside every one of them. */
+  function city(): OsmRaw {
+    const { raw, way, block } = sketch();
+    const corners = Array.from({ length: 31 }, (_, i): Spot => [i * 200, 0]);
+    way({ highway: "secondary", name: "Main Street", surface: "asphalt" }, ...corners);
+    for (const [e] of corners) {
+      way({ highway: "residential", name: `Side Street ${e / 200}` }, [e, 0], [e, 150], [e, 2500]);
+      block({ building: "yes", height: "10" }, e + 20, 20, 30, 20);
+      block({ building: "yes", height: "10" }, e + 20, 2300, 30, 20);
+    }
+    return raw;
+  }
+  const FAR = at(6000, 0);
+  const planner = (url: URL) => (url.host === "routing.openstreetmap.de" ? new Response(JSON.stringify({ routes: [{ distance: 6000, geometry: { coordinates: [TOWN, FAR].map((p) => [p.lng, p.lat]) }, legs: [{ steps: [] }] }] })) : undefined);
+  /** What was asked of those who have the city, not of the planner. */
+  const asks = (asked: URL[]) => asked.filter((url) => url.host !== "routing.openstreetmap.de");
+  afterEach(() => fs.rm(`${dir}/tiles`, { recursive: true, force: true }));
+
+  /** Can he get from a to b on the streets that were loaded? */
+  function connected({ world: { graph, map } }: Area, a: LatLng, b: LatLng) {
+    const near = (p: LatLng) => { const q = map.frame.toLocal(p); return graph.nodes.reduce((best, n) => (Math.hypot(n.x - q.x, n.z - q.z) < Math.hypot(best.x - q.x, best.z - q.z) ? n : best)); };
+    const goal = near(b).id;
+    const seen = new Set([near(a).id]);
+    for (const id of seen) for (const e of graph.nodes[id].edges) seen.add(graph.edges[e].a === id ? graph.edges[e].b : graph.edges[e].a);
+    return seen.has(goal);
+  }
+
+  it("loads a strip along the way, joined up from end to end, and nothing of it twice", async () => {
+    noWaiting();
+    const asked = publicServers({ map: city(), trouble: planner, ground: (p) => 230 + metres(p).e * 0.01 });
+    const area = await (await freshStart()).areaFor([TOWN, FAR]);
+    expect(area.strip).toBeDefined();
+    expect(connected(area, TOWN, FAR)).toBe(true);
+    // The far ends of the side streets are not on the way.
+    const { frame, buildings } = area.world.map;
+    expect(buildings.length).toBeGreaterThan(28);
+    expect(Math.max(...buildings.map((b) => -b.box.minZ))).toBeLessThan(1200);
+    for (const e of [100, 3000, 5900]) expect(Math.abs(area.world.ground.at(frame.toLocal(at(e, 5))) - (230 + e * 0.01))).toBeLessThan(0.1);
+
+    asked.length = 0;
+    const again = await (await freshStart()).areaFor([TOWN, FAR]);
+    expect(asks(asked)).toEqual([]);
+    expect(again.world.graph.edges.length).toBe(area.world.graph.edges.length);
+    expect(again.world.map.buildings.map((b) => b.id)).toEqual(area.world.map.buildings.map((b) => b.id));
+  }, 30_000);
+
+  it("holds every stop along the way, but not what lies beside it", async () => {
+    noWaiting();
+    publicServers({ map: city(), trouble: planner });
+    const { areaFor, holds } = await freshStart();
+    const area = await areaFor([TOWN, FAR]);
+    expect(holds(area, [at(2000, 20), at(4500, 0)])).toBe(true);
+    expect(holds(area, [at(2000, 20), at(3000, 1800)])).toBe(false);
+    expect(await areaFor([at(900, 0), at(5000, 0)])).toBe(area);
+  }, 30_000);
+
+  it("goes straight ahead when the route planner is out of order", async () => {
+    noWaiting();
+    publicServers({ map: city(), trouble: (url) => (planner(url) ? new Response("busy", { status: 503 }) : undefined) });
+    const area = await (await freshStart()).areaFor([TOWN, FAR]);
+    expect(connected(area, TOWN, FAR)).toBe(true);
+  }, 30_000);
+
+  it("draws only where the strip is", async () => {
+    noWaiting();
+    publicServers({ map: city(), trouble: planner });
+    const area = await (await freshStart()).areaFor([TOWN, FAR]);
+    const { pieces } = finish(Drawing.of(area, "strip"));
+    const there = [...pieces.has].filter((c) => c === "1").length;
+    expect(there).toBeGreaterThan(20);
+    expect(there).toBeLessThan(pieces.has.length);
+  }, 30_000);
 });

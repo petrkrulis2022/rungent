@@ -152,7 +152,8 @@ export function edgeCost(g: NavGraph, e: GEdge, from: number, mode: TravelMode, 
   if (mode !== "foot") {
     const slope = mode === "bike" ? 1 + clamp(grade, 0, 0.2) * 14 : 1;
     let t = (e.len / beliefs.modeSpeed(mode, e)) * slope;
-    if (g.nodes[to].crossing === "signals") t += mode === "car" ? 9 : 6;
+    // Most lights are green when he gets there. Measured on drives across Prague and Barcelona.
+    if (g.nodes[to].crossing === "signals") t += mode === "car" ? 2 : 6;
     return { timeS: t, cost: t + beliefs.placePenalty(`${mode}:${e.key}`) };
   }
   let time = e.len / beliefs.footSpeed(grade, e.kind, e.surface);
@@ -329,10 +330,9 @@ export function planRoute(g: NavGraph, from: Snap, to: Snap, opts: PlanOptions =
     }
     for (const id of g.nodes[cur].edges) {
       const e = g.edges[id];
-      if (!open(e) || !directionOk(e, cur, mode)) continue;
-      if (id === from.edge.id && cur === opts.leaveVia) continue;
       const m = e.a === cur ? e.b : e.a;
-      if (done[m]) continue;
+      if (done[m] || !open(e) || !directionOk(e, cur, mode)) continue;
+      if (id === from.edge.id && cur === opts.leaveVia) continue;
       const c = gScore[cur] + price(e, cur);
       if (c < gScore[m]) {
         gScore[m] = c;

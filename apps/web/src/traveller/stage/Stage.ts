@@ -91,7 +91,8 @@ export class Stage {
   /** the drawn town has been through the graphics card once, near this arch */
   private rehearsed = false;
   private photosFailed = false;
-  private occluders: THREE.Group | null = null;
+  /** catches our shadows on a photograph */
+  private catcher: THREE.Mesh<THREE.BufferGeometry, THREE.ShadowMaterial> | null = null;
   private hidden: THREE.Object3D[] = [];
   /** 0 = he stands in the sun, 1 = a house is in the way of it */
   private shade = 0;
@@ -161,25 +162,26 @@ export class Stage {
     // He may move on to yet another place while this one is being built.
     const over = () => this.gone || mine !== this.loads;
     this.hooks.progress("Fetching the map", 0.03);
-    const data = await this.live.scene();
+    const { supply, origin, me } = await this.live.town(over);
     if (over()) return;
-    this.origin = data.origin;
-    this.google?.rebase(data.origin);
-    this.googleSmall?.rebase(data.origin);
+    this.origin = origin;
+    this.google?.rebase(origin);
+    this.googleSmall?.rebase(origin);
     // Google's pictures can arrive while we build.
     if (this.wanted === "google") void this.setSkin("google");
     const phone = matchMedia("(pointer: coarse)").matches;
-    const city = await City.build(data, { detail: phone ? 0.5 : 1, shadowPx: phone ? 2048 : 4096 }, (w, d) => d < 1 && !over() && this.hooks.progress(w, 0.05 + d * 0.8));
+    const city = await City.open(supply, me.x, me.z, { detail: phone ? 0.5 : 1, shadowPx: phone ? 2048 : 4096 }, (w, d) => d < 1 && !over() && this.hooks.progress(w, 0.05 + d * 0.8), over);
     if (over()) return city.dispose();
     this.clear();
     this.lit = false;
     this.city = city;
-    this.scene.add(city.group);
+    city.masks.visible = false;
+    this.scene.add(city.group, city.masks);
     this.scene.environment = city.sky.light(this.renderer);
     this.scene.environmentIntensity = 0.75;
-    const { houses, surface } = city;
+    const { surface } = city;
     this.world = {
-      sight: (...a) => houses.sight(...a),
+      sight: city.sight,
       ground: (x, z, near) => surface.at(x, z, near).y,
       deck: (ax, ay, az, bx, bz) => {
         const y = surface.onDeck(ax, az) ? surface.deck(ax, az, ay, 1) : null;
@@ -191,7 +193,7 @@ export class Stage {
     };
     this.garage = new Garage(city.surface);
     this.crowd = new Crowd(city.surface);
-    this.props = new Props(city.surface, (...at) => city.houses.sight(...at));
+    this.props = new Props(city.surface, city.sight);
     this.contact = new Contact(city.surface);
     this.actors.add(this.garage.group, this.crowd.group, this.props.group, this.contact.mesh, this.splash.mesh);
     this.planFor = null;
@@ -221,7 +223,14 @@ export class Stage {
     const since = performance.now();
     const ready = () => (this.renderer.info.programs ?? []).every((p) => (p as unknown as { isReady(): boolean }).isReady());
     while (!this.gone && !ready() && performance.now() - since < 20_000) await new Promise((r) => setTimeout(r, 40));
-    if (this.city === city) this.lit = true;
+    if (this.city !== city) return;
+    this.lit = true;
+    // From now on a new street is only shown once the graphics card has seen it.
+    city.prepare = (o) => {
+      this.renderer.compile(o, this.main.cam, this.scene);
+      const since = performance.now();
+      return () => ready() || performance.now() - since > 5000;
+    };
   }
 
   /**
@@ -231,15 +240,15 @@ export class Stage {
    */
   private indoors(dt: number, me: WireMe): boolean {
     const g = this.google;
-    const { houses } = this.city!;
+    const city = this.city!;
     if (!g?.ready || !this.lit || this.view === "drone") {
       this.under = false;
       this.dim = 0;
     } else {
-      const him = houses.arch(me.x, me.z);
+      const him = city.arch(me.x, me.z);
       const cam = this.main.cam.position;
       this.underFor += dt;
-      const want = g.lifted || (this.under ? him < 2 || houses.arch(cam.x, cam.z) < 5.5 || this.underFor < 1.5 : him < 0.8);
+      const want = g.lifted || (this.under ? him < 2 || city.arch(cam.x, cam.z) < 5.5 || this.underFor < 1.5 : him < 0.8);
       if (want !== this.under) {
         this.dim = Math.min(1, this.dim + dt / 0.2);
         if (this.dim === 1) {
@@ -264,7 +273,7 @@ export class Stage {
 
   private clear() {
     if (this.city) {
-      this.scene.remove(this.city.group);
+      this.scene.remove(this.city.group, this.city.masks);
       this.city.dispose();
     }
     for (const x of [this.garage, this.crowd, this.props])
@@ -276,12 +285,11 @@ export class Stage {
       this.actors.remove(this.contact.mesh);
       this.contact.dispose();
     }
-    if (this.occluders) {
-      this.scene.remove(this.occluders);
-      // The walls belong to the town; only the shadow catcher is ours.
-      (this.occluders.getObjectByName("shade") as THREE.Mesh | undefined)?.geometry.dispose();
+    if (this.catcher) {
+      this.scene.remove(this.catcher);
+      this.catcher.geometry.dispose();
     }
-    this.occluders = null;
+    this.catcher = null;
   }
 
   /** Which city he walks in. Google's appears once its first pictures are there; until then the drawn one stays. */
@@ -506,10 +514,10 @@ export class Stage {
     if (!google) this.shutter.style.opacity = "0";
     if (photos) {
       // The photographs have their own shadows; our figures have to stand in them.
-      const blocked = this.city!.houses.sight(me.x, me.y + 1.4, me.z, me.x + SUN_DIR.x * 70, me.y + 1.4 + SUN_DIR.y * 70, me.z + SUN_DIR.z * 70) < 0.97 ? 1 : 0;
+      const blocked = this.city!.sight(me.x, me.y + 1.4, me.z, me.x + SUN_DIR.x * 70, me.y + 1.4 + SUN_DIR.y * 70, me.z + SUN_DIR.z * 70) < 0.97 ? 1 : 0;
       this.shade += (blocked - this.shade) * (1 - Math.exp(-dt / 0.7));
     }
-    const part = (v: View, cam: THREE.Camera) => this.city!.plants.part(v === "eyes" ? 0.45 : v === "drone" ? 1 : cam.position.distanceTo(this.at.set(me.x, me.y + 1, me.z)) + 0.3);
+    const part = (v: View, cam: THREE.Camera) => this.city!.part(v === "eyes" ? 0.45 : v === "drone" ? 1 : cam.position.distanceTo(this.at.set(me.x, me.y + 1, me.z)) + 0.3);
     part(this.view, this.main.cam);
     const [big, little] = this.mirrors;
     const pools = this.mirrored && !photos ? this.props!.pools : [];
@@ -542,7 +550,7 @@ export class Stage {
       g?.place(x, box.top - at.top, box.width, box.height);
       g?.sync(cam, me, dt);
       // From above the photographs stay, so his eyes under an arch have nothing to show.
-      const blind = photos && this.city!.houses.arch(cam.position.x, cam.position.z) < 2;
+      const blind = photos && this.city!.arch(cam.position.x, cam.position.z) < 2;
       this.inset.dataset.empty = !photos ? "" : g?.ready && !blind ? "" : this.weak ? "weak" : "1";
       if (photos && (!g?.ready || blind)) return;
     }
@@ -586,33 +594,24 @@ export class Stage {
       for (const o of this.hidden) o.visible = true;
       this.hidden.length = 0;
       this.scene.fog = this.fog;
-      if (this.occluders) this.occluders.visible = false;
+      city.masks.visible = false;
+      if (this.catcher) this.catcher.visible = false;
       return;
     }
-    if (!this.occluders) {
-      const g = new THREE.Group();
-      const hide = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
-      for (const w of city.houses.walls) {
-        const m = new THREE.Mesh(w.geometry, hide);
-        m.renderOrder = -10;
-        g.add(m);
-      }
+    if (!this.catcher) {
       const shade = new THREE.ShadowMaterial({ opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       const lit = new THREE.Mesh(new THREE.PlaneGeometry(70, 70, 70, 70).rotateX(-Math.PI / 2), shade);
       lit.receiveShadow = true;
-      lit.name = "shade";
       lit.frustumCulled = false;
-      g.add(lit);
-      this.occluders = g;
-      this.scene.add(g);
+      this.catcher = lit;
+      this.scene.add(lit);
     }
-    this.occluders.visible = true;
+    this.catcher.visible = city.masks.visible = true;
     this.daylight.sun = sun.intensity;
     this.daylight.around = this.scene.environmentIntensity;
     sun.intensity *= 1 - 0.86 * this.shade;
     this.scene.environmentIntensity *= 1 - 0.3 * this.shade;
-    const lit = this.occluders.getObjectByName("shade") as THREE.Mesh;
-    (lit.material as THREE.ShadowMaterial).opacity = 0.4 * (1 - 0.8 * this.shade);
+    this.catcher.material.opacity = 0.4 * (1 - 0.8 * this.shade);
     // Everything but the daylight.
     for (const o of city.group.children)
       if (o.visible && !(o instanceof THREE.Light)) {
@@ -620,7 +619,7 @@ export class Stage {
         this.hidden.push(o);
       }
     this.scene.fog = null;
-    this.drape(lit);
+    this.drape(this.catcher);
   }
 
   /** Lay the shadow catcher over the ground around him. */

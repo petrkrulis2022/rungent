@@ -8,6 +8,7 @@
  * Data © OpenStreetMap contributors, ODbL.
  */
 import { Frame, bboxOf, clamp, pointInRing, ringArea, ringCentroid, dist2, type BBox, type LatLng, type Polygon, type Vec2 } from "./geo.js";
+import { finish, type Steps } from "./steps.js";
 
 export interface OsmElement {
   type: "node" | "way" | "relation";
@@ -72,6 +73,8 @@ export interface Way {
   id: string;
   nodes: number[];
   pts: Vec2[];
+  /** Which point of the street on the map its first one is: more than 0 where the loaded piece begins half way along it. */
+  from: number;
   tags: Record<string, string>;
   kind: WayKind;
   name?: string;
@@ -193,7 +196,7 @@ const denied = (v: string | undefined) => v === "no" || v === "private" || v ===
 const allowed = (v: string | undefined) => v === "yes" || v === "designated" || v === "permissive" || v === "destination" || v === "official";
 
 /** Decide who may use a way and how. Returns null when no one can. */
-export function classifyWay(id: number, tags: Record<string, string>): Omit<Way, "nodes" | "pts"> | null {
+export function classifyWay(id: number, tags: Record<string, string>): Omit<Way, "nodes" | "pts" | "from"> | null {
   const h = tags.highway;
   if (!h || h === "construction" || h === "proposed") return null;
   if (tags.indoor === "yes" || h === "corridor") return null;
@@ -401,11 +404,16 @@ function stitchRings(parts: number[][]): number[][] {
 /** Where the roof begins and where it ends, metres above the ground, for houses that have been measured. */
 export type RoofHeights = ReadonlyMap<string, readonly [eaves: number, top: number]>;
 
-export function parseOsm(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights): CityMap {
+/** `known`: is this spot part of the loaded piece? A street that runs out of it ends there. */
+export const parseOsm = (raw: OsmRaw, origin: LatLng, roofs?: RoofHeights, known?: (p: LatLng) => boolean): CityMap => finish(parseSteps(raw, origin, roofs, known));
+
+export function* parseSteps(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights, known: (p: LatLng) => boolean = () => true): Steps<CityMap> {
   const frame = new Frame(origin);
   const nodes: CityMap["nodes"] = new Map();
   const wayById = new Map<number, OsmElement>();
+  let n = 0;
   for (const e of raw.elements) {
+    if (++n % 4000 === 0) yield;
     if (e.type === "node" && e.lat !== undefined && e.lon !== undefined) {
       const prev = nodes.get(e.id);
       nodes.set(e.id, { ...frame.toLocal({ lat: e.lat, lng: e.lon }), tags: e.tags ?? prev?.tags });
@@ -470,6 +478,7 @@ export function parseOsm(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights): City
   const usedInRelation = new Set<number>();
   for (const e of raw.elements) {
     if (e.type !== "relation" || !e.tags || !e.members) continue;
+    if (++n % 50 === 0) yield;
     if (e.tags.type !== "multipolygon" && e.tags.type !== "building") continue;
     if (e.tags.type === "building") continue; // a grouping of parts; the outline arrives as its own way
     const outerIds = stitchRings(e.members.filter((m) => m.type === "way" && m.role !== "inner").map((m) => wayById.get(m.ref)?.nodes ?? []));
@@ -486,6 +495,7 @@ export function parseOsm(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights): City
   for (const e of wayById.values()) {
     const tags = e.tags;
     if (!tags || !e.nodes) continue;
+    if (++n % 400 === 0) yield;
     const isClosed = closed(e.nodes);
     if (isClosed && (tags.building !== undefined || tags["building:part"] !== undefined)) {
       addPolygon(`w${e.id}`, tags, e.nodes, openRing(toPts(e.nodes)), []);
@@ -499,7 +509,15 @@ export function parseOsm(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights): City
       const c = classifyWay(e.id, tags);
       if (c) {
         const ids = e.nodes.filter((id) => nodes.has(id));
-        if (ids.length > 1) map.ways.push({ ...c, nodes: ids, pts: toPts(ids) });
+        const inside = ids.map((id) => known(frame.toLatLng(nodes.get(id)!)));
+        for (let from = 0; from + 1 < ids.length; from++) {
+          let to = from;
+          while (to + 1 < ids.length && (inside[to] || inside[to + 1])) to++;
+          if (to === from) continue;
+          const part = ids.slice(from, to + 1);
+          map.ways.push({ ...c, nodes: part, pts: toPts(part), from });
+          from = to;
+        }
       }
       continue;
     }
@@ -518,17 +536,21 @@ export function parseOsm(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights): City
     if (isClosed && !usedInRelation.has(e.id)) addPolygon(`w${e.id}`, tags, e.nodes, openRing(toPts(e.nodes)), []);
   }
 
-  for (const [id, n] of nodes) {
-    const t = n.tags;
+  yield;
+  for (const [id, { x, z, tags: t }] of nodes) {
     if (!t) continue;
-    if (t.natural === "tree") map.trees.push({ x: n.x, z: n.z });
-    for (const k of POINT_KEYS) if (t[k]) map.points.push({ id: `n${id}`, kind: t[k] === "yes" ? k : t[k], x: n.x, z: n.z, tags: t });
-    if (t.name && (t.tourism || t.historic)) map.landmarks.push({ id: `n${id}`, kind: t.tourism ?? t.historic, x: n.x, z: n.z, tags: t });
+    if (++n % 4000 === 0) yield;
+    if (t.natural === "tree") map.trees.push({ x, z });
+    for (const k of POINT_KEYS) if (t[k]) map.points.push({ id: `n${id}`, kind: t[k] === "yes" ? k : t[k], x, z, tags: t });
+    if (t.name && (t.tourism || t.historic)) map.landmarks.push({ id: `n${id}`, kind: t.tourism ?? t.historic, x, z, tags: t });
   }
+  yield;
   for (const e of wayById.values()) if (e.tags && e.nodes) addSight(`w${e.id}`, e.tags, openRing(toPts(e.nodes)));
 
+  yield;
   if (roofs) useMeasured(map.buildings, roofs);
   finishBuildings(map.buildings);
+  yield;
   const all: Vec2[] = [];
   for (const w of map.ways) all.push(...w.pts);
   for (const b of map.buildings) all.push({ x: b.box.minX, z: b.box.minZ }, { x: b.box.maxX, z: b.box.maxZ });

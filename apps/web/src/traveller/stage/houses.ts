@@ -4,7 +4,7 @@
  * through a house get a real opening and a vaulted passage behind it.
  */
 import * as THREE from "three";
-import type { Scene } from "@rundown/traveller";
+import { finish, type Scene, type Steps } from "@rundown/traveller";
 import { seeded } from "./human";
 import { inRing } from "./surface";
 
@@ -152,9 +152,17 @@ export class Houses {
   private readonly footprints = new Map<number, B[]>();
   private readonly arches = new Map<number, Scene["ways"]>();
 
-  constructor(scene: Scene) {
+  /** Where they stand, all together. */
+  readonly bounds = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+
+  constructor(scene?: Scene) {
+    if (scene) finish(this.raise(scene));
+  }
+
+  /** Builds them a few at a time. What stands in the next piece of town is not ours. */
+  *raise(scene: Scene): Steps<void> {
     for (const b of scene.buildings) {
-      if (b.min > 3) continue;
+      if (b.n || b.min > 3) continue;
       let x0 = Infinity;
       let z0 = Infinity;
       let x1 = -Infinity;
@@ -173,11 +181,16 @@ export class Houses {
       const [ax, , az, bx, , bz] = w.p;
       for (let i = Math.floor((Math.min(ax, bx) - 2) / 64); i <= Math.floor((Math.max(ax, bx) + 2) / 64); i++) for (let j = Math.floor((Math.min(az, bz) - 2) / 64); j <= Math.floor((Math.max(az, bz) + 2) / 64); j++) push(passCells, i * 100003 + j, w);
     }
-    scene.buildings.forEach((b, i) => this.house(b, i, passCells));
+    for (const [i, b] of scene.buildings.entries()) {
+      if (i % 6 === 5) yield;
+      if (!b.n) this.house(b, i, passCells);
+    }
+    yield;
     for (const w of passages) this.tunnel(w);
-    const facade = facadeMaterial();
-    const roof = roofMaterial();
+    const facade = (plaster ??= facadeMaterial());
+    const roof = (tiles ??= roofMaterial());
     for (const [key, p] of this.piles) {
+      yield;
       const wall = key.startsWith("w");
       const m = new THREE.Mesh(p.geometry(), wall ? facade : roof);
       m.castShadow = m.receiveShadow = true;
@@ -215,6 +228,10 @@ export class Houses {
     const cx = outer.reduce((s, p) => s + p[0], 0) / outer.length;
     const cz = outer.reduce((s, p) => s + p[1], 0) / outer.length;
     const wall = this.pile("w", cx, cz);
+    for (const [x, z] of outer) {
+      const q = this.bounds;
+      [q.x0, q.z0, q.x1, q.z1] = [Math.min(q.x0, x), Math.min(q.z0, z), Math.max(q.x1, x), Math.max(q.z1, z)];
+    }
     for (const ring of [outer, ...holes])
       ring.forEach((p, i) => {
         const q = ring[(i + 1) % ring.length];
@@ -576,9 +593,6 @@ export class Houses {
     return best;
   }
 
-  dispose() {
-    this.group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
-  }
 }
 
 function push<T>(m: Map<number, T[]>, k: number, v: T) {
@@ -610,6 +624,9 @@ float ns(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
 `;
 
 export const facadeUniforms = { uNight: { value: 0 } };
+
+let plaster: THREE.MeshStandardMaterial | null = null;
+let tiles: THREE.MeshStandardMaterial | null = null;
 
 function facadeMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0 });

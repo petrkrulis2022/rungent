@@ -1,8 +1,9 @@
 import { beforeAll, describe, it, expect } from "vitest";
 import { haversineMeters } from "@rundown/shared";
+import { clipLine, clipRing } from "../src/traveller/clip";
 import { angleDelta, dist2, forward, Frame, headingOf, Path, rightOf, type Vec2 } from "../src/traveller/geo";
 import { parseOsm, type Building, type OsmElement, type RoofHeights, type Way } from "../src/traveller/osm";
-import { groundFromSurface, makeGrid, sampleGrid } from "../src/traveller/terrain";
+import { groundFromSurface, reliefOf, sampleGrid } from "../src/traveller/terrain";
 import { snapToGraph, type GEdge } from "../src/traveller/navgraph";
 import { planRoute, type Route } from "../src/traveller/planner";
 import { buildWorld, findPlaces, heightOn, isInsideHouse, isInWater, lineOfSight, onDeck, sideRoom, snap, type GroundQuality, type World } from "../src/traveller/world";
@@ -303,22 +304,22 @@ describe("ground heights", () => {
   const roofs = (p: Vec2) => (p.x % 40 >= 10 && p.z % 40 >= 10 ? 15 : 0);
 
   it("are filled in between the measured points", () => {
-    const g = makeGrid(field, 10, slope, 0);
-    for (const p of [at(0, 0), at(3, 7), at(155.5, 212.25), at(399, 398)]) expect(sampleGrid(g, p)).toBeCloseTo(slope(p), 2);
+    const g = reliefOf(field, 10, slope, 0);
+    for (const p of [at(0, 0), at(3, 7), at(155.5, 212.25), at(399, 398)]) expect(g.at(p)).toBeCloseTo(slope(p), 2);
   });
 
   it("go on level outside the measured area", () => {
-    const g = makeGrid(field, 10, slope, 0);
-    expect(sampleGrid(g, at(-80, 100))).toBeCloseTo(sampleGrid(g, at(0, 100)), 1);
-    expect(sampleGrid(g, at(900, 100))).toBeCloseTo(sampleGrid(g, at(400, 100)), 1);
+    const g = reliefOf(field, 10, slope, 0);
+    expect(g.at(at(-80, 100))).toBeCloseTo(g.at(at(0, 100)), 1);
+    expect(g.at(at(900, 100))).toBeCloseTo(g.at(at(400, 100)), 1);
   });
 
   it("lose the stair-steps of coarse data", () => {
     const stepped = (p: Vec2) => 200 + Math.floor(p.x / 50) * 5;
     const biggestStep = (blurM: number) => {
-      const g = makeGrid(field, 5, stepped, blurM);
+      const g = reliefOf(field, 5, stepped, blurM);
       let most = 0;
-      for (let x = 20; x < 380; x += 5) most = Math.max(most, Math.abs(sampleGrid(g, at(x + 5, 200)) - sampleGrid(g, at(x, 200))));
+      for (let x = 20; x < 380; x += 5) most = Math.max(most, Math.abs(g.at(at(x + 5, 200)) - g.at(at(x, 200))));
       return most;
     };
     expect(biggestStep(0)).toBeCloseTo(5);
@@ -326,14 +327,31 @@ describe("ground heights", () => {
   });
 
   it("come down from the roofs to the street in a surface model", () => {
-    const seen = makeGrid(field, 10, (p) => 200 + roofs(p), 0);
-    const ground = groundFromSurface(seen);
-    expect(sampleGrid(seen, at(140, 140))).toBeCloseTo(215);
+    const seen = reliefOf(field, 10, (p) => 200 + roofs(p), 0);
+    const ground = groundFromSurface(seen.cut(0, 0, seen.cols, seen.rows));
+    expect(seen.at(at(140, 140))).toBeCloseTo(215);
     for (const p of [at(140, 140), at(200, 200), at(260, 105)]) expect(Math.abs(sampleGrid(ground, p) - 200)).toBeLessThan(1);
   });
 
+  it("are worked out only where somebody asks, and are the same whoever asks first", () => {
+    const wide = { minX: 0, minZ: 0, maxX: 4000, maxZ: 3000 };
+    const bumpy = (p: Vec2) => 200 + 6 * Math.sin(p.x / 23) * Math.cos(p.z / 17);
+    const asked = new Set<string>();
+    const g = reliefOf(wide, 5, (p) => (asked.add(`${p.x},${p.z}`), bumpy(p)), 14);
+    const spots = [at(1590, 1601), at(1599.9, 1600.1), at(1600, 1600), at(1610, 1590)]; // where four blocks meet
+    const first = spots.map((p) => g.at(p));
+    expect(asked.size).toBeLessThan(4000 * 3000 / 25 / 10);
+    const other = reliefOf(wide, 5, bumpy, 14);
+    expect([...spots].reverse().map((p) => other.at(p)).reverse()).toEqual(first);
+    // Blurred over the seams of the blocks as well: no step there.
+    for (let x = 1580; x < 1620; x += 1) expect(Math.abs(g.at(at(x + 1, 1600)) - g.at(at(x, 1600)))).toBeLessThan(0.25);
+    const cut = g.cut(318, 318, 5, 5);
+    expect(sampleGrid(cut, at(1600, 1600))).toBeCloseTo(g.at(at(1600, 1600)), 4);
+  });
+
   it("keep the hill the houses stand on", () => {
-    const ground = groundFromSurface(makeGrid(field, 10, (p) => slope(p) + roofs(p), 0));
+    const seen = reliefOf(field, 10, (p) => slope(p) + roofs(p), 0);
+    const ground = groundFromSurface(seen.cut(0, 0, seen.cols, seen.rows));
     for (const p of [at(100, 100), at(200, 200), at(300, 280)]) expect(Math.abs(sampleGrid(ground, p) - slope(p))).toBeLessThan(1.5);
   });
 });
@@ -510,7 +528,7 @@ describe("heights of streets", () => {
       expect(heightOn(w, e, 1)).toBeCloseTo(b.y, 5);
       for (let m = 3; m < e.len - 3; m++) {
         const spot = at(a.x + ((b.x - a.x) * m) / e.len, a.z + ((b.z - a.z) * m) / e.len);
-        expect(heightOn(w, e, m / e.len)).toBeCloseTo(sampleGrid(w.paved, spot), 5);
+        expect(heightOn(w, e, m / e.len)).toBeCloseTo(w.paved.at(spot), 5);
       }
     }
   });
@@ -524,7 +542,7 @@ describe("heights of streets", () => {
       else t.way({ highway: "footway" }, [10, 0], [60, 0], [60, 30]);
       if (!metro) t.way({ highway: "footway" }, [0, 30], [0, 0]);
       const w = load(t);
-      return 200 - sampleGrid(w.paved, at(8, 0));
+      return 200 - w.paved.at(at(8, 0));
     };
     expect(pit(true)).toBeCloseTo(0, 2);
     expect(pit(false)).toBeGreaterThan(1);
@@ -801,5 +819,31 @@ describe("things standing in the street", () => {
       const towards = headingOf(comingFrom.x - f.x, comingFrom.z - f.z);
       expect(Math.abs(angleDelta(f.heading, towards))).toBeLessThan(0.1);
     }
+  });
+});
+
+describe("cutting at the edge of a square", () => {
+  const box = { minX: 0, minZ: 0, maxX: 100, maxZ: 100 };
+  const long = (line: Vec2[]) => line.slice(1).reduce((sum, p, i) => sum + dist2(line[i], p), 0);
+  const area = (r: Vec2[]) => Math.abs(r.reduce((sum, p, i) => sum + p.x * r[(i + 1) % r.length].z - r[(i + 1) % r.length].x * p.z, 0)) / 2;
+
+  it("keeps the part of a line that is inside, also when it leaves and comes back", () => {
+    expect(clipLine([at(-50, 50), at(50, 50), at(50, 80)], box)).toEqual([[at(0, 50), at(50, 50), at(50, 80)]]);
+    expect(clipLine([at(20, 50), at(20, -40), at(60, -40), at(60, 30)], box)).toEqual([[at(20, 50), at(20, 0)], [at(60, 0), at(60, 30)]]);
+    expect(clipLine([at(-10, 5), at(-10, 90)], box)).toEqual([]);
+  });
+
+  it("loses and doubles nothing of a wall that runs through several squares", () => {
+    const wall = Array.from({ length: 40 }, (_, i) => at(i * 13 - 60, 150 + 120 * Math.sin(i / 3)));
+    const parts = [-1, 0, 1, 2, 3, 4].flatMap((i) => [0, 1, 2, 3].flatMap((j) => clipLine(wall, { minX: i * 100, minZ: j * 100, maxX: i * 100 + 100, maxZ: j * 100 + 100 })));
+    expect(parts.reduce((sum, p) => sum + long(p), 0)).toBeCloseTo(long(wall), 6);
+  });
+
+  it("keeps the part of a lake that is inside", () => {
+    const lake = [at(-40, 20), at(140, 20), at(140, 60), at(50, 90), at(-40, 60)];
+    const pieces = [-1, 0, 1].map((i) => clipRing(lake, { minX: i * 100, minZ: 0, maxX: i * 100 + 100, maxZ: 100 }));
+    expect(pieces.reduce((sum, r) => sum + area(r), 0)).toBeCloseTo(area(lake), 6);
+    expect(clipRing(lake, { minX: 300, minZ: 0, maxX: 400, maxZ: 100 })).toEqual([]);
+    expect(clipRing([at(10, 10), at(20, 10), at(20, 20)], box)).toEqual([at(10, 10), at(20, 10), at(20, 20)]);
   });
 });

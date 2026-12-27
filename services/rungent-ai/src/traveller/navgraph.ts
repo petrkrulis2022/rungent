@@ -19,6 +19,7 @@ import {
   segmentsCross,
   type Vec2,
 } from "./geo.js";
+import { finish, type Steps } from "./steps.js";
 import type { Building, CityMap, CrossingType, PointFeature, Way, WayKind } from "./osm.js";
 
 export type TravelMode = "foot" | "bike" | "car";
@@ -87,9 +88,11 @@ export interface Obstacles {
   buildings: GridIndex<Building>;
 }
 
+const solid = (b: Building) => b.blocks && !b.part;
+
 /** Is this spot inside a house a person could not be standing in? */
 export function insideBuilding(p: Vec2, index: GridIndex<Building>): Building | null {
-  for (const b of index.near(p, 0.01)) if (b.blocks && !b.part && pointInPolygon(p, b)) return b;
+  for (const b of index.near(p, 0.01)) if (solid(b) && pointInPolygon(p, b)) return b;
   return null;
 }
 
@@ -102,7 +105,9 @@ export function buildingIndex(map: CityMap): GridIndex<Building> {
 /** A height every so many metres is enough to follow a street up a hill. */
 const PIECE_M = 18;
 
-export function buildNavGraph(map: CityMap, buildings = buildingIndex(map)): NavGraph {
+export const buildNavGraph = (map: CityMap, buildings = buildingIndex(map)): NavGraph => finish(graphSteps(map, buildings));
+
+export function* graphSteps(map: CityMap, buildings: GridIndex<Building>): Steps<NavGraph> {
   const nodes: GNode[] = [];
   const edges: GEdge[] = [];
   const byOsm = new Map<number, number>();
@@ -152,10 +157,14 @@ export function buildNavGraph(map: CityMap, buildings = buildingIndex(map)): Nav
 
   /** Share of a straight line that runs inside houses. */
   const inHouse = (a: Vec2, b: Vec2): number => {
-    const len = dist2(a, b);
-    const n = Math.max(2, Math.ceil(len / 1.5));
+    const near = buildings.query(bboxOf([a, b], 0.01)).filter(solid);
+    if (!near.length) return 0;
+    const n = Math.max(2, Math.ceil(dist2(a, b) / 1.5));
     let hits = 0;
-    for (let i = 1; i < n; i++) if (insideBuilding({ x: lerp(a.x, b.x, i / n), z: lerp(a.z, b.z, i / n) }, buildings)) hits++;
+    for (let i = 1; i < n; i++) {
+      const p = { x: lerp(a.x, b.x, i / n), z: lerp(a.z, b.z, i / n) };
+      if (near.some((h) => pointInPolygon(p, h))) hits++;
+    }
     return hits / Math.max(1, n - 1);
   };
 
@@ -166,14 +175,16 @@ export function buildNavGraph(map: CityMap, buildings = buildingIndex(map)): Nav
     return /^(bollard|block|planter|cycle_barrier|jersey_barrier|log|chain|kissing_gate|stile|turnstile)$/.test(t.barrier) || (/gate/.test(t.barrier) && (t.locked === "yes" || /^(no|private)$/.test(t.motor_vehicle ?? t.access ?? "")));
   };
 
+  let n = 0;
   for (const w of map.ways) {
+    if (++n % 60 === 0) yield;
     for (let i = 0; i + 1 < w.nodes.length; i++) {
       const ends = [nodeFor(w.nodes[i]), nodeFor(w.nodes[i + 1])];
       const share = w.passage || w.underground ? 0 : inHouse(nodes[ends[0]], nodes[ends[1]]);
       const chain = w.kind === "steps" ? ends : split(ends[0], ends[1]);
       for (let k = 0; k + 1 < chain.length; k++)
         addEdge({
-          key: chain.length > 2 ? `${w.id}:${i}.${k}` : `${w.id}:${i}`,
+          key: chain.length > 2 ? `${w.id}:${w.from + i}.${k}` : `${w.id}:${w.from + i}`,
           a: chain[k],
           b: chain[k + 1],
           kind: w.kind,
@@ -198,19 +209,25 @@ export function buildNavGraph(map: CityMap, buildings = buildingIndex(map)): Nav
     }
     if (w.steps > 0) {
       // Share the counted steps out over the way's edges by length.
-      const own = w.nodes.slice(1).map((_, i) => byKey.get(`${w.id}:${i}`)).filter((x): x is number => x !== undefined);
+      const own = w.nodes.slice(1).map((_, i) => byKey.get(`${w.id}:${w.from + i}`)).filter((x): x is number => x !== undefined);
       const total = own.reduce((s, id) => s + edges[id].len, 0) || 1;
       for (const id of own) edges[id].steps = (w.steps * edges[id].len) / total;
     }
   }
 
-  linkSquares(map, nodes, byOsm, buildings, addEdge);
+  yield;
+  yield* linkSquares(map, nodes, byOsm, buildings, addEdge);
+  yield;
 
   const none = new Uint8Array(0);
   const graph: NavGraph = { nodes, edges, byKey, index, main: { foot: none, bike: none, car: none }, carLoop: none, joins: joins(nodes, edges) };
+  yield;
   graph.main.foot = largestLoop(graph, (e) => (e.foot && !e.underground ? e.footDir : null));
+  yield;
   graph.main.bike = largestLoop(graph, (e) => (e.bike && !e.underground ? e.bikeDir : null));
+  yield;
   graph.main.car = largestLoop(graph, (e) => (e.car && !e.underground ? e.carDir : null));
+  yield;
   graph.carLoop = carLoop(graph);
   return graph;
 }
@@ -282,23 +299,25 @@ export function besideOther(g: NavGraph, e: GEdge, from: number, t: number): num
 }
 
 /** People walk straight across a square, so its entrances see each other directly. */
-function linkSquares(
+function* linkSquares(
   map: CityMap,
   nodes: GNode[],
   byOsm: Map<number, number>,
   buildings: GridIndex<Building>,
   addEdge: (e: Omit<GEdge, "id" | "len">) => GEdge | null
-) {
+): Steps<void> {
+  const mapped = new GridIndex<GNode>(50);
+  for (const n of nodes) if (n.osm) mapped.insert(n, bboxOf([n], 0));
   for (const area of map.areas) {
+    yield;
     const doors = new Map<number, GNode>();
     for (const osm of area.nodes) {
       const id = byOsm.get(osm);
       if (id !== undefined) doors.set(id, nodes[id]);
     }
     // Ways that end inside the square count as doors too.
-    for (const n of nodes) {
+    for (const n of mapped.query(area.box).sort((p, q) => p.id - q.id)) {
       if (doors.size > 60) break;
-      if (!n.osm || n.x < area.box.minX || n.x > area.box.maxX || n.z < area.box.minZ || n.z > area.box.maxZ) continue;
       if (!doors.has(n.id) && pointInPolygon(n, area)) doors.set(n.id, n);
     }
     const list = [...doors.values()];
@@ -526,7 +545,9 @@ export interface HeightHints {
  * know: streets stay near the ground and change slope gently, stairs take the
  * climb their step count says, and bridges ignore the river underneath.
  */
-export function solveHeights(g: NavGraph, ground: (p: Vec2) => number, { deck = () => null, trust = 1, iterations = 260 }: HeightHints = {}) {
+export const solveHeights = (g: NavGraph, ground: (p: Vec2) => number, hints?: HeightHints): void => finish(heightSteps(g, ground, hints));
+
+export function* heightSteps(g: NavGraph, ground: (p: Vec2) => number, { deck = () => null, trust = 1, iterations = 260 }: HeightHints = {}): Steps<void> {
   const n = g.nodes.length;
   const y0 = new Float64Array(n);
   const y = new Float64Array(n);
@@ -534,6 +555,7 @@ export function solveHeights(g: NavGraph, ground: (p: Vec2) => number, { deck = 
   for (let i = 0; i < n; i++) {
     y0[i] = y[i] = ground(g.nodes[i]);
     pull[i] = trust;
+    if (i % 200 === 0) yield;
   }
   for (const i of landings(g)) pull[i] = Math.min(trust, 0.6);
 
@@ -621,17 +643,19 @@ export function solveHeights(g: NavGraph, ground: (p: Vec2) => number, { deck = 
     for (let k = first[i]; k < first[i + 1]; k++) sum += weight[k] * (y[other[k]] + offset[k]);
     y[i] = sum / totalWeight[i];
   };
-  const settle = (rounds: number) => {
+  const settle = function* (rounds: number): Steps<void> {
     for (let it = 0; it < rounds; it++) {
+      if (it % 8 === 0) yield;
       if (it % 2 === 0) for (let i = 0; i < n; i++) relax(i);
       else for (let i = n - 1; i >= 0; i--) relax(i);
     }
   };
-  settle(iterations);
+  yield* settle(iterations);
   // Bridges get their final shape first, then everything attached to them
   // (stairs down to the bank, ramps) settles against it.
   archBridges(g, y, pinned, measured);
-  settle(iterations >> 1);
+  yield* settle(iterations >> 1);
+  yield;
   limitSlopes(g, y, pinned);
   for (let i = 0; i < n; i++) g.nodes[i].y = y[i];
   // Fewer steps on the map than the climb needs: somebody counted one flight of two.

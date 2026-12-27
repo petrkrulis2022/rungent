@@ -3,7 +3,7 @@
  * pieces of the same house with the same walls. Drawn as they are, two walls
  * fight for every pixel and the front of the house flickers.
  */
-import { pointInRing, ringArea, type Building, type Polygon, type Vec2 } from "@rundown/rungent-ai/traveller";
+import { pointInRing, ringArea, type Building, type Polygon, type Steps, type Vec2 } from "@rundown/rungent-ai/traveller";
 
 export interface Shell extends Polygon {
   b: Building;
@@ -34,7 +34,7 @@ interface Item extends Shell {
 }
 
 /** `base` says how high the foot of a house stands. */
-export function shells(all: readonly Building[], base: (b: Building) => number): Shell[] {
+export function* shells(all: readonly Building[], base: (b: Building) => number): Steps<Shell[]> {
   const items = all
     .filter((b) => !b.hasParts && b.height > 0.5)
     .map((b): Item => {
@@ -43,7 +43,9 @@ export function shells(all: readonly Building[], base: (b: Building) => number):
       return { b, outer: b.outer, holes: b.holes, low: y + b.minH, eaves: y + b.height - b.roofH, top: y + b.height, area: Math.abs(ringArea(b.outer)), walls, rank: 0 };
     });
   const hidden = new Set<Item>();
+  yield;
   const touching = neighbours(items);
+  yield;
   for (const [p, others] of touching) if (others.some((q) => !hidden.has(q) && within(p, q))) hidden.add(p);
 
   // The taller wall goes in front, so that it is one front from the street to its roof; of two equal ones the smaller piece.
@@ -108,14 +110,16 @@ function within(p: Item, q: Item): boolean {
   });
 }
 
+/** How far the spot `d` along wall f is from the line of wall e. */
+const off = (e: Wall, f: Wall, d: number) => Math.abs((f.a.x + f.ux * d - e.a.x) * e.uz - (f.a.z + f.uz * d - e.a.z) * e.ux);
+
 /** Do two houses have a piece of wall in the same place, looking the same way? */
 function share(p: Item, q: Item): boolean {
   if (Math.min(p.eaves, q.eaves) - Math.max(p.low, q.low) < 0.3) return false;
   return p.walls.some((e) =>
     q.walls.some((f) => {
       if (e.ux * f.ux + e.uz * f.uz < 0.98) return false;
-      const off = (d: number) => Math.abs((f.a.x + f.ux * d - e.a.x) * e.uz - (f.a.z + f.uz * d - e.a.z) * e.ux);
-      if (off(0) > SAME || off(f.len) > SAME) return false;
+      if (off(e, f, 0) > SAME || off(e, f, f.len) > SAME) return false;
       const t = (f.a.x - e.a.x) * e.ux + (f.a.z - e.a.z) * e.uz;
       return Math.min(e.len, t + f.len) - Math.max(0, t) > 0.3;
     }),

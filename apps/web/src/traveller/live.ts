@@ -6,7 +6,7 @@
  * people read (thoughts, memory, mission) goes into a small store for React.
  */
 import { create } from "zustand";
-import type { BrainView, CallDetail, CallView, Decision, Hello, Info, LatLng, MemoryView, Message, Plan, Scene, Tick, TravellerEvent, WireCar, WireMe, WirePerson, Vehicle } from "@rundown/traveller";
+import type { BrainView, CallDetail, CallView, Decision, Hello, Info, LatLng, MemoryView, Message, Pieces, Plan, Scene, Tick, TravellerEvent, WireCar, WireMe, WirePerson, Vehicle } from "@rundown/traveller";
 
 const BASE = `${(import.meta.env.VITE_SCENARIO_API_URL as string | undefined) ?? "/scenario-api"}/traveller`;
 const LATE_S = 0.15;
@@ -163,9 +163,22 @@ export class Live {
 
   // ---------------------------------------------------------------- commands
 
-  async scene(): Promise<Scene> {
-    const id = useLive.getState().hello?.scene;
-    const res = await fetch(`${BASE}/scene${id ? `?v=${encodeURIComponent(id)}` : ""}`);
+  /** The town he is in, piece by piece, and where he stands in it. */
+  async town(over: () => boolean): Promise<{ supply: { pieces: Pieces; piece(i: number, j: number): Promise<Scene> }; origin: LatLng; me: { x: number; z: number } }> {
+    // He says where he is right after he has said hello.
+    while (!this.ticks.length && !over()) await new Promise((r) => setTimeout(r, 30));
+    const hello = useLive.getState().hello;
+    if (!hello) throw new Error("The map did not load.");
+    const piece = async (i: number, j: number) => {
+      const s = await this.scene(`piece=${i},${j}&v=${encodeURIComponent(hello.scene)}`);
+      if (s.id !== hello.scene) throw new Error("He has moved on to another town.");
+      return s;
+    };
+    return { supply: { pieces: hello.pieces, piece }, origin: hello.origin, me: this.ticks[this.ticks.length - 1]?.me ?? { x: 0, z: 0 } };
+  }
+
+  private async scene(which: string): Promise<Scene> {
+    const res = await fetch(`${BASE}/scene?${which}`);
     if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "The map did not load.");
     return res.json();
   }
@@ -175,9 +188,7 @@ export class Live {
     const { problem, said } = await this.post("street", at);
     if (problem) throw new Error(problem);
     const { scene } = said as { scene: string };
-    const res = await fetch(`${BASE}/scene?near=${at.lat.toFixed(6)},${at.lng.toFixed(6)}&r=${r}&v=${encodeURIComponent(scene)}`);
-    if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "The map did not load.");
-    return res.json();
+    return this.scene(`near=${at.lat.toFixed(6)},${at.lng.toFixed(6)}&r=${r}&v=${encodeURIComponent(scene)}`);
   }
 
   /** He comes past somebody with a phone, or right up to them. Says from where. */

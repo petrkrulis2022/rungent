@@ -178,6 +178,18 @@ export interface BrainView {
   why?: string;
 }
 
+/** The drawing comes in square pieces, so that a viewer fetches only those around him. */
+export interface Pieces {
+  minX: number;
+  minZ: number;
+  /** metres along one side */
+  size: number;
+  cols: number;
+  rows: number;
+  /** row by row from north-west: 1 where there is something to draw */
+  has: string;
+}
+
 /** First message on every connection, and again when it moves to another part of the world. */
 export interface Hello {
   type: "hello";
@@ -185,6 +197,7 @@ export interface Hello {
   box: { south: number; west: number; north: number; east: number };
   /** changes with the area; fetch the scene again when it does */
   scene: string;
+  pieces: Pieces;
   credits: string[];
   groundSource: string;
   brain: BrainView;
@@ -224,12 +237,15 @@ export interface Scene {
     name?: string;
     /** what the walls are made of; plaster with windows when missing */
     s?: "stone" | "glass" | "plain";
+    /** stands in the next piece and is drawn there; here it only shades the ground */
+    n?: 1;
   }>;
   /** p = ax,ay,az,bx,by,bz; b = a bridge; d = runs on top of a bridge's outline, which reaches past the bridge itself; t = through a house, under an arch */
   ways: Array<{ k: WayKind; p: number[]; w: number; s: string; b?: 1; d?: 1; t?: 1; steps?: number }>;
   squares: Array<{ o: number[]; holes?: number[][]; s: string }>;
   decks: number[][];
-  water: Array<{ o: number[]; holes?: number[][]; y: number }>;
+  /** at = where it falls: its height in the four corners of the piece, north-west, north-east, south-west, south-east */
+  water: Array<{ o: number[]; holes?: number[][]; y: number; at?: [number, number, number, number] }>;
   green: Array<{ o: number[]; k: string }>;
   walls: Array<{ k: string; p: number[]; h: number }>;
   /** x,y,z,kind (0 broadleaf, 1 conifer) */
@@ -237,4 +253,8 @@ export interface Scene {
   /** what stands in the street and is walked round; h = where it faces, radians clockwise from north */
   props: Array<{ k: FixtureKind; x: number; y: number; z: number; h: number; name?: string }>;
   labels: Array<{ name: string; kind: string; x: number; y: number; z: number }>;
+  /** Only in a piece: west, north, east and south edge of what is its own. What lies beyond only helps to draw it. */
+  core?: [number, number, number, number];
+  /** Only in a piece: the bridges it draws, each with the ground and the water below the whole of it. */
+  bridges?: Array<Pick<Scene, "ground" | "ways" | "decks" | "water">>;
 }

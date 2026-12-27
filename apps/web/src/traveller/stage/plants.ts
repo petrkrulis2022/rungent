@@ -1,17 +1,22 @@
 /** Trees: the ones on the map one by one, and woods filled in where the map only says "wood". */
 import * as THREE from "three";
-import type { Scene } from "@rundown/traveller";
+import { clipRing, type BBox, type Scene } from "@rundown/traveller";
 import { seeded } from "./human";
+import { shared } from "./shape";
 import { inRing, type Surface } from "./surface";
 
 /** Trees close by are drawn leaf by leaf, those further off with a handful of cards. */
 const NEAR_M = 70;
 const CELL = 96;
-const FAR_CELL = 384;
+const FAR_CELL = 192;
+/** Further off than this a wood looks as thick with a third of its trees. */
+const THIN_M = 520;
 const eye = { value: new THREE.Vector2() };
 /** metres from the camera at which branches begin to show, and at which they are all there */
 const give = { value: new THREE.Vector2(0.4, 1.1) };
-const WOODS = 5200;
+/** No more trees than this in the woods of one piece of town. */
+const WOODS = 700;
+const PIECE_M2 = 384 ** 2;
 const time = { value: 0 };
 
 /** A few hundred painted leaves; the cards of a crown are cut out of it. */
@@ -176,13 +181,46 @@ function leafMaterial(map: THREE.Texture, near: boolean): THREE.MeshStandardMate
   return m;
 }
 
+interface Kit {
+  leaves: [near: THREE.Material, far: THREE.Material];
+  close: THREE.BufferGeometry[];
+  away: THREE.BufferGeometry[];
+}
+const kits = new Map<number, Kit>();
+/** All the trees in town come out of the same few moulds. */
+function kitFor(detail: number): Kit {
+  let kit = kits.get(detail);
+  if (!kit) {
+    const map = leafTexture();
+    kit = {
+      leaves: [leafMaterial(map, true), leafMaterial(map, false)],
+      close: [treeShape(0, Math.round(150 * detail), 1), treeShape(0, Math.round(130 * detail), 2), treeShape(1, Math.round(170 * detail), 3)].map(shared),
+      away: [treeShape(0, 30, 4), treeShape(0, 26, 5), treeShape(1, 34, 6)].map(shared),
+    };
+    kits.set(detail, kit);
+  }
+  return kit;
+}
+
+/** Branches closer to the camera than this give way, so that a crown never hides him. */
+export function partBranches(upTo: number) {
+  give.value.set(upTo, upTo + 0.6 + upTo * 0.25);
+}
+
+/** For the wind, and for which trees are close: `x`, `z` is the camera. */
+export function sway(t: number, x: number, z: number) {
+  time.value = t;
+  eye.value.set(x, z);
+}
+
+/** The trees of one piece of town. */
 export class Plants {
   readonly group = new THREE.Group();
   private readonly near: THREE.InstancedMesh[] = [];
-  private readonly shapes: THREE.BufferGeometry[] = [];
-  private readonly materials: THREE.MeshStandardMaterial[];
+  private readonly far: Array<{ mesh: THREE.InstancedMesh; all: number }> = [];
 
-  constructor(scene: Scene, surface: Surface, detail = 1) {
+  /** `own`: only what grows in here. */
+  constructor(scene: Pick<Scene, "trees" | "ways" | "buildings" | "green">, surface: Surface, own: BBox, detail = 1) {
     const r = seeded(77);
     const spots: Array<[x: number, y: number, z: number, kind: 0 | 1, h: number]> = [];
     for (let i = 0; i < scene.trees.length; i += 4) spots.push([scene.trees[i], surface.ground(scene.trees[i], scene.trees[i + 2]), scene.trees[i + 2], scene.trees[i + 3] ? 1 : 0, 7 + r() * 6]);
@@ -229,34 +267,29 @@ export class Plants {
       for (const o of houses.get(key(x, z)) ?? []) if (inRing(x, z, o) || inRing(x + 3, z, o) || inRing(x - 3, z, o) || inRing(x, z + 3, o) || inRing(x, z - 3, o)) return false;
       return true;
     };
-    const woods = scene.green.filter((g) => g.k === "wood" || g.k === "forest" || g.k === "scrub").map((g) => ({ g, area: Math.abs(ringArea(g.o)) }));
-    const total = woods.reduce((s, w) => s + w.area, 0) || 1;
-    const each = Math.max(26, total / (WOODS * detail));
-    const t = surface.terrain;
-    const maxX = t.minX + (t.cols - 1) * t.step;
-    const maxZ = t.minZ + (t.rows - 1) * t.step;
-    for (const { g, area } of woods) {
+    const woods = scene.green.filter((g) => g.k === "wood" || g.k === "forest" || g.k === "scrub").map((g) => ({ g, area: Math.abs(ringArea(clipped(g.o, own))) }));
+    const { minX, minZ, maxX, maxZ } = own;
+    const size = (maxX - minX) * (maxZ - minZ);
+    const total = Math.min(size, woods.reduce((sum, w) => sum + w.area, 0));
+    const each = Math.max(60, total / (WOODS * detail * Math.max(1, size / PIECE_M2)));
+    for (const { g } of woods) {
       const xs = g.o.filter((_, i) => i % 2 === 0);
       const zs = g.o.filter((_, i) => i % 2 === 1);
-      const x0 = Math.max(t.minX, Math.min(...xs));
+      const x0 = Math.max(minX, Math.min(...xs));
       const x1 = Math.min(maxX, Math.max(...xs));
-      const z0 = Math.max(t.minZ, Math.min(...zs));
+      const z0 = Math.max(minZ, Math.min(...zs));
       const z1 = Math.min(maxZ, Math.max(...zs));
-      const want = Math.round(area / each);
-      for (let made = 0, tries = 0; made < want && tries < want * 5; tries++) {
+      // As thick on this side of the edge as on the other: so many throws per square metre, whatever they hit.
+      const throws = Math.round(Math.max(0, x1 - x0) * Math.max(0, z1 - z0) / each);
+      for (let i = 0; i < throws; i++) {
         const x = x0 + r() * (x1 - x0);
         const z = z0 + r() * (z1 - z0);
         if (!inRing(x, z, g.o) || !clear(x, z)) continue;
         spots.push([x, surface.ground(x, z), z, r() < 0.22 ? 1 : 0, g.k === "scrub" ? 2.4 + r() * 2.5 : 8 + r() * 8]);
-        made++;
       }
     }
 
-    const map = leafTexture();
-    this.materials = [leafMaterial(map, true), leafMaterial(map, false)];
-    const close = [treeShape(0, Math.round(150 * detail), 1), treeShape(0, Math.round(130 * detail), 2), treeShape(1, Math.round(170 * detail), 3)];
-    const away = [treeShape(0, 30, 4), treeShape(0, 26, 5), treeShape(1, 34, 6)];
-    this.shapes.push(...close, ...away);
+    const { leaves, close, away } = kitFor(detail);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const Y = new THREE.Vector3(0, 1, 0);
@@ -271,7 +304,7 @@ export class Plants {
         else cells.set(k, [s]);
       }
       for (const [k, list] of cells) {
-        const im = new THREE.InstancedMesh(shapes[Number(k[0])], this.materials[near ? 0 : 1], list.length);
+        const im = new THREE.InstancedMesh(shapes[Number(k[0])], leaves[near ? 0 : 1], list.length);
         list.forEach(([x, y, z, , h], n) => {
           const a = Math.abs(Math.sin(x * 12.98 + z * 78.2)) * 6.28;
           const wide = 0.85 + 0.35 * Math.abs(Math.sin(x * 3.1 + z));
@@ -284,27 +317,17 @@ export class Plants {
         im.computeBoundingSphere();
         im.name = near ? "trees" : "far trees";
         if (near) this.near.push(im);
+        else this.far.push({ mesh: im, all: list.length });
         this.group.add(im);
       }
     }
   }
 
-  /** Branches closer to the camera than this give way, so that a crown never hides him. */
-  part(upTo: number) {
-    give.value.set(upTo, upTo + 0.6 + upTo * 0.25);
-  }
-
-  update(t: number, x: number, z: number) {
-    time.value = t;
-    eye.value.set(x, z);
-    for (const m of this.near) m.visible = Math.hypot(m.boundingSphere!.center.x - x, m.boundingSphere!.center.z - z) - m.boundingSphere!.radius < NEAR_M;
-  }
-
-  dispose() {
-    for (const s of this.shapes) s.dispose();
-    this.group.traverse((o) => o instanceof THREE.InstancedMesh && o.dispose());
-    this.materials[0].map?.dispose();
-    for (const m of this.materials) m.dispose();
+  /** `x`, `z` is the camera. */
+  update(x: number, z: number) {
+    const off = (m: THREE.InstancedMesh) => Math.hypot(m.boundingSphere!.center.x - x, m.boundingSphere!.center.z - z) - m.boundingSphere!.radius;
+    for (const m of this.near) m.visible = off(m) < NEAR_M;
+    for (const { mesh, all } of this.far) mesh.count = off(mesh) < THIN_M ? all : Math.ceil(all / 3);
   }
 }
 
@@ -313,3 +336,5 @@ function ringArea(o: number[]): number {
   for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) s += o[j] * o[i + 1] - o[i] * o[j + 1];
   return s / 2;
 }
+
+const clipped = (o: number[], b: BBox): number[] => clipRing(Array.from({ length: o.length / 2 }, (_, i) => ({ x: o[2 * i], z: o[2 * i + 1] })), b).flatMap((p) => [p.x, p.z]);

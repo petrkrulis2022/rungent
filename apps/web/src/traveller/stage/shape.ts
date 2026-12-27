@@ -132,6 +132,21 @@ export class Shape {
   }
 }
 
+/** One shape for the whole town: it stays when a piece of town goes. */
+export function shared(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  g.userData.shared = true;
+  return g;
+}
+
+/** Give back the memory of everything in here. */
+export function discard(group: THREE.Object3D) {
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (!o.geometry.userData.shared) o.geometry.dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+  });
+}
+
 /** One pile per piece of town, so what is behind you is not drawn. */
 export class Shapes {
   private readonly map = new Map<string, Shape>();
@@ -157,10 +172,10 @@ export class Shapes {
   }
 }
 
-let shared: THREE.MeshStandardMaterial | null = null;
+let solid: THREE.MeshStandardMaterial | null = null;
 /** Stone, wood, metal and hedges in one material: the attribute `aKind` says which. */
 export function solidMaterial(): THREE.MeshStandardMaterial {
-  if (shared) return shared;
+  if (solid) return solid;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uDetail = { value: detailTexture() };
@@ -196,6 +211,6 @@ export function solidMaterial(): THREE.MeshStandardMaterial {
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor *= roughnessFactorHint;")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = bumpBy(-vViewPosition, normal, gH * 0.02, faceDirection);");
   };
-  shared = m;
+  solid = m;
   return m;
 }

@@ -35,6 +35,19 @@ interface Span {
   half: number;
 }
 
+/** Something to stand on: one piece of town, or all of them together. */
+export interface Footing {
+  /** What a foot lands on here. `near` picks the level where streets run above each other. */
+  at(x: number, z: number, near: number): Under;
+  /** Height of the drawn ground. */
+  ground(x: number, z: number): number;
+  /** Height of the bridge deck nearest to this spot, if one is within reach. */
+  deck(x: number, z: number, near: number, reach?: number): number | null;
+  onDeck(x: number, z: number): boolean;
+  /** Is the ground drawn there at all? */
+  has(x: number, z: number): boolean;
+}
+
 export interface Terrain {
   minX: number;
   minZ: number;
@@ -113,16 +126,16 @@ function sink(t: Terrain, w: Scene["water"][number], squares: ReadonlySet<number
   for (const i of wet) if (wet.has(i - 1) && wet.has(i + 1) && wet.has(i - t.cols) && wet.has(i + t.cols)) t.h[i] = Math.min(t.h[i], w.y - 1.5);
 }
 
-export class Surface {
+export class Surface implements Footing {
   readonly terrain: Terrain;
   readonly stairs: Stair[] = [];
   private readonly stairCells = new Cells<Stair>();
   private readonly spans = new Cells<Span>();
   private readonly decks = new Cells<number[]>();
 
-  constructor(scene: Scene) {
+  constructor(scene: Pick<Scene, "ground" | "ways" | "decks" | "water"> & { squares?: Scene["squares"] }) {
     this.terrain = decodeGround(scene.ground);
-    const squares = new Set(scene.squares.flatMap((s) => [...within(this.terrain, [s.o, ...(s.holes ?? [])])]));
+    const squares = new Set((scene.squares ?? []).flatMap((s) => [...within(this.terrain, [s.o, ...(s.holes ?? [])])]));
     for (const w of scene.water) sink(this.terrain, w, squares);
     for (const w of scene.ways) {
       const [ax, ay, az, bx, by, bz] = w.p;
@@ -162,7 +175,12 @@ export class Surface {
     }
   }
 
-  /** Height of the drawn ground, along the very triangles it is drawn with. */
+  has(x: number, z: number): boolean {
+    const t = this.terrain;
+    return x >= t.minX && z >= t.minZ && x <= t.minX + (t.cols - 1) * t.step && z <= t.minZ + (t.rows - 1) * t.step;
+  }
+
+  /** Along the very triangles it is drawn with. */
   ground(x: number, z: number): number {
     const t = this.terrain;
     const u = Math.min(t.cols - 1.0001, Math.max(0, (x - t.minX) / t.step));
@@ -180,7 +198,7 @@ export class Surface {
     return fu + fv <= 1 ? h00 + (h10 - h00) * fu + (h01 - h00) * fv : h11 + (h01 - h11) * (1 - fu) + (h10 - h11) * (1 - fv);
   }
 
-  /** Height of the bridge deck nearest to this spot, if one is within reach. `near` tells one bridge from another below it. */
+  /** `near` tells one bridge from another below it. */
   deck(x: number, z: number, near: number, reach = 7): number | null {
     let best = Infinity;
     let y: number | null = null;
@@ -215,7 +233,6 @@ export class Surface {
     return { i, y: s.low + ((s.high - s.low) * (i + 1)) / s.n };
   }
 
-  /** What a foot lands on here. `near` picks the level where streets run above each other. */
   at(x: number, z: number, near: number): Under {
     let y = this.ground(x, z);
     let stair: Stair | null = null;

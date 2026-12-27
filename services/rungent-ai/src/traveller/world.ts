@@ -3,11 +3,12 @@
  * how high is the ground here, is that a wall, can I see that person?
  */
 import { bboxOf, clamp, closestOnSegment, crossingParam, dist2, distToRing, GridIndex, inTheOpen, lerp, pointInPolygon, rightOf, segmentsCross, type LatLng, type Vec2 } from "./geo.js";
-import { parseOsm, type Building, type CityMap, type LinearBarrier, type OsmRaw, type RoofHeights } from "./osm.js";
-import { buildingIndex, buildNavGraph, insideBuilding, snapToGraph, solveHeights, type GEdge, type GNode, type NavGraph, type Snap, type TravelMode } from "./navgraph.js";
+import { parseSteps, type Building, type CityMap, type LinearBarrier, type OsmRaw, type RoofHeights } from "./osm.js";
+import { finish, type Steps } from "./steps.js";
+import { buildingIndex, graphSteps, heightSteps, insideBuilding, snapToGraph, type GEdge, type GNode, type NavGraph, type Snap, type TravelMode } from "./navgraph.js";
 import { fixtureIndex, fixturesOf, type Fixture } from "./fixtures.js";
 import { pave, STREET_REACH_M } from "./paving.js";
-import { makeGrid, sampleGrid, type HeightGrid } from "./terrain.js";
+import { reliefOf, type Relief } from "./terrain.js";
 
 interface BarrierSegment {
   a: Vec2;
@@ -24,9 +25,9 @@ export interface World {
   fixtures: Fixture[];
   /** The same, for looking up what is near a body. */
   solid: GridIndex<Fixture>;
-  ground: HeightGrid;
+  ground: Relief;
   /** The same with the streets laid into it: what is drawn, and what he stands on where there is no street. */
-  paved: HeightGrid;
+  paved: Relief;
   /** Where the ground heights came from, for the credit line. */
   groundSource: string;
 }
@@ -44,21 +45,28 @@ export interface GroundQuality {
   precise?: boolean;
   decks?: readonly DeckPoint[];
   roofs?: RoofHeights;
+  /** Is this spot part of the piece? Streets are cut off where it ends. */
+  known?: (p: LatLng) => boolean;
 }
 
 /** `heightAt` answers in real metres above sea level; anything smoother than the raw data happens here. */
-export function buildWorld(raw: OsmRaw, origin: LatLng, heightAt: (p: LatLng) => number, groundSource: string, { precise = false, decks = [], roofs }: GroundQuality = {}): World {
-  const map = parseOsm(raw, origin, roofs);
+export const buildWorld = (raw: OsmRaw, origin: LatLng, heightAt: (p: LatLng) => number, groundSource: string, quality?: GroundQuality): World => finish(worldSteps(raw, origin, heightAt, groundSource, quality));
+
+export function* worldSteps(raw: OsmRaw, origin: LatLng, heightAt: (p: LatLng) => number, groundSource: string, { precise = false, decks = [], roofs, known }: GroundQuality = {}): Steps<World> {
+  const map = yield* parseSteps(raw, origin, roofs, known);
   const buildings = buildingIndex(map);
+  yield;
   const box = { minX: map.box.minX - 20, minZ: map.box.minZ - 20, maxX: map.box.maxX + 20, maxZ: map.box.maxZ + 20 };
-  const ground = makeGrid(box, precise ? 3 : 6, (p) => heightAt(map.frame.toLatLng(p)), precise ? 0 : 3);
-  const graph = buildNavGraph(map, buildings);
-  solveHeights(graph, (p) => sampleGrid(ground, p), { deck: deckHeights(decks.map((d) => ({ ...map.frame.toLocal(d), y: d.y }))), trust: precise ? PRECISE_TRUST : 1 });
+  const ground = reliefOf(box, precise ? 3 : 6, (p) => heightAt(map.frame.toLatLng(p)), precise ? 0 : 3);
+  const graph = yield* graphSteps(map, buildings);
+  yield* heightSteps(graph, (p) => ground.at(p), { deck: deckHeights(decks.map((d) => ({ ...map.frame.toLocal(d), y: d.y }))), trust: precise ? PRECISE_TRUST : 1 });
+  yield;
   const barriers = new GridIndex<BarrierSegment>(20);
   for (const b of map.barriers) {
     if (b.kind === "kerb") continue; // a kerb is a step, not a wall
     for (let i = 1; i < b.pts.length; i++) barriers.insert({ a: b.pts[i - 1], b: b.pts[i], owner: b }, bboxOf([b.pts[i - 1], b.pts[i]], 0.2));
   }
+  yield;
   const fixtures = fixturesOf(map, graph, buildings);
   return { map, graph, buildings, barriers, fixtures, solid: fixtureIndex(fixtures), ground, paved: pave(ground, graph), groundSource };
 }
@@ -87,8 +95,8 @@ export function heightOn(w: World, e: GEdge, t: number): number {
   if (e.kind !== "area") return lerp(a.y, b.y, t);
   // Straight across a square he walks on the ground as it lies. Both ends are part of a street, so there he meets its height.
   const near = Math.min(3, e.len);
-  const meet = (n: GNode, m: number) => (m < near ? (n.y - sampleGrid(w.paved, n)) * (1 - m / near) : 0);
-  return sampleGrid(w.paved, { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t) }) + meet(a, e.len * t) + meet(b, e.len * (1 - t));
+  const meet = (n: GNode, m: number) => (m < near ? (n.y - w.paved.at(n)) * (1 - m / near) : 0);
+  return w.paved.at({ x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t) }) + meet(a, e.len * t) + meet(b, e.len * (1 - t));
 }
 
 /** Closer than this to the edge of a bridge stands its parapet. */
@@ -110,7 +118,7 @@ export function onDeck(w: World, p: Vec2, y: number): boolean {
 
 /** Ground height including streets and stairs, for things that are not on a planned path. */
 export function groundAt(w: World, p: Vec2): number {
-  const base = sampleGrid(w.ground, p);
+  const base = w.ground.at(p);
   let best = Infinity;
   let y = base;
   for (const e of w.graph.index.near(p, 7)) {

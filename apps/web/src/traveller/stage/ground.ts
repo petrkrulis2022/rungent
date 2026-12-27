@@ -1,13 +1,13 @@
 /**
  * The ground: streets, squares, lawns and crossings painted from the open map.
  *
- * Two layers. The whole area is painted once, coarsely. Around the traveller a
- * few tiles are painted finely enough to show kerbs and zebra stripes, and the
+ * Two layers. Every piece of town is painted once, coarsely. Around the traveller
+ * a few tiles are painted finely enough to show kerbs and zebra stripes, and the
  * shader adds what no texture of a whole city could hold: single cobbles, paving
  * joints, grit and grass.
  */
 import * as THREE from "three";
-import type { Scene } from "@rundown/traveller";
+import type { BBox, Scene } from "@rundown/traveller";
 import type { Surface, Terrain } from "./surface";
 import { seeded } from "./human";
 
@@ -341,7 +341,7 @@ vec3 bumpBy(vec3 pos, vec3 nrm, float h, float face) {
   return normalize(abs(det) * nrm - g);
 }`;
 
-function groundMaterial(map: THREE.Texture, mask: THREE.Texture | null, holes?: THREE.Vector2[]): THREE.MeshStandardMaterial {
+function groundMaterial(map: THREE.Texture, mask: THREE.Texture | null, holes?: Holes): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.94, metalness: 0 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uDetail = { value: detailTexture() };
@@ -426,6 +426,26 @@ function groundPatch(t: Terrain, c0: number, r0: number, c1: number, r1: number,
   return g;
 }
 
+/** Where the fine tiles lie. The coarse ground is cut out there. */
+export type Holes = THREE.Vector2[];
+export const noHoles = (): Holes => Array.from({ length: TILES }, () => new THREE.Vector2(1e6, 1e6));
+
+/** The ground of one piece of town, as seen from afar. `px` is the side of its picture. */
+export function farGround(painter: GroundPainter, { terrain: t }: Surface, own: BBox, px: number, holes: Holes): THREE.Mesh {
+  const w = (t.cols - 1) * t.step;
+  const h = (t.rows - 1) * t.step;
+  const canvas = document.createElement("canvas");
+  const k = px / Math.max(w, h);
+  canvas.width = Math.round(w * k);
+  canvas.height = Math.round(h * k);
+  painter.paint(canvas, t.minX, t.minZ, w, h, false, false);
+  const at = (v: number, min: number) => Math.round((v - min) / t.step);
+  const m = new THREE.Mesh(groundPatch(t, at(own.minX, t.minX), at(own.minZ, t.minZ), at(own.maxX, t.minX), at(own.maxZ, t.minZ), FAR_SKIP, 0.05, { x: t.minX, z: t.minZ, w, h }), groundMaterial(texture(canvas, true), null, holes));
+  m.receiveShadow = true;
+  m.name = "far ground";
+  return m;
+}
+
 interface Tile {
   i: number;
   j: number;
@@ -436,58 +456,47 @@ interface Tile {
   tm: THREE.CanvasTexture;
 }
 
+/** What a tile is painted from. */
+export type Paintable = { painter: GroundPainter; surface: Surface };
 
+/** The ground under his feet. */
 export class Ground {
   readonly group = new THREE.Group();
-  private readonly painter: GroundPainter;
-  private readonly surface: Surface;
+  readonly holes = noHoles();
+  private readonly minX: number;
+  private readonly minZ: number;
+  private readonly find: (x: number, z: number) => Paintable | null;
   private readonly tiles: Tile[] = [];
   private readonly tilePx: number;
-  private readonly holes = Array.from({ length: TILES }, () => new THREE.Vector2(1e6, 1e6));
 
-  constructor(scene: Scene, surface: Surface, tilePx = 1024) {
-    this.painter = new GroundPainter(scene);
-    this.surface = surface;
+  /** `find` says which piece of town lies somewhere, if it is there already. */
+  constructor(minX: number, minZ: number, find: (x: number, z: number) => Paintable | null, tilePx = 1024) {
+    this.minX = minX;
+    this.minZ = minZ;
+    this.find = find;
     this.tilePx = tilePx;
-    const t = surface.terrain;
-    const w = (t.cols - 1) * t.step;
-    const h = (t.rows - 1) * t.step;
-    const canvas = document.createElement("canvas");
-    const k = 4096 / Math.max(w, h);
-    canvas.width = Math.round(w * k);
-    canvas.height = Math.round(h * k);
-    this.painter.paint(canvas, t.minX, t.minZ, w, h, false, false);
-    const tex = texture(canvas, true);
-    const mat = groundMaterial(tex, null, this.holes);
-    const B = 128;
-    for (let r = 0; r < t.rows - 1; r += B)
-      for (let c = 0; c < t.cols - 1; c += B) {
-        const m = new THREE.Mesh(groundPatch(t, c, r, Math.min(t.cols - 1, c + B), Math.min(t.rows - 1, r + B), FAR_SKIP, 0.05, { x: t.minX, z: t.minZ, w, h }), mat);
-        m.receiveShadow = true;
-        this.group.add(m);
-      }
   }
 
   /** Keep the fine tiles around this spot. Paints at most one per call, so no frame stalls. */
   update(x: number, z: number, all = false) {
-    const t = this.surface.terrain;
-    const ci = Math.floor((x - t.minX) / TILE);
-    const cj = Math.floor((z - t.minZ) / TILE);
+    const ci = Math.floor((x - this.minX) / TILE);
+    const cj = Math.floor((z - this.minZ) / TILE);
     const need: Array<[number, number, number]> = [];
-    for (let i = ci - RING; i <= ci + RING; i++)
-      for (let j = cj - RING; j <= cj + RING; j++) {
-        if (i < 0 || j < 0 || (i + 1) * TILE > (t.cols - 1) * t.step || (j + 1) * TILE > (t.rows - 1) * t.step) continue;
-        if (!this.tiles.some((q) => q.i === i && q.j === j)) need.push([i, j, Math.hypot(t.minX + (i + 0.5) * TILE - x, t.minZ + (j + 0.5) * TILE - z)]);
-      }
+    for (let i = ci - RING; i <= ci + RING; i++) for (let j = cj - RING; j <= cj + RING; j++) if (!this.tiles.some((q) => q.i === i && q.j === j)) need.push([i, j, Math.hypot(this.minX + (i + 0.5) * TILE - x, this.minZ + (j + 0.5) * TILE - z)]);
     need.sort((a, b) => a[2] - b[2]);
-    for (const [i, j] of all ? need : need.slice(0, 1)) this.make(i, j, ci, cj);
+    for (const [i, j] of need) if (this.make(i, j, ci, cj) && !all) return;
   }
 
-  private make(i: number, j: number, ci: number, cj: number) {
-    const t = this.surface.terrain;
+  private make(i: number, j: number, ci: number, cj: number): boolean {
+    const x = this.minX + i * TILE;
+    const z = this.minZ + j * TILE;
+    const from = this.find(x + TILE / 2, z + TILE / 2);
+    const t = from?.surface.terrain;
+    if (!from || !t) return false;
+    const c = Math.round((x - t.minX) / t.step);
+    const r = Math.round((z - t.minZ) / t.step);
     const n = TILE / t.step;
-    const x = t.minX + i * TILE;
-    const z = t.minZ + j * TILE;
+    if (c + n > t.cols - 1 || r + n > t.rows - 1) return false;
     // Reuse the tile that is furthest behind.
     let tile = this.tiles.length >= TILES ? this.tiles.reduce((a, b) => (Math.max(Math.abs(b.i - ci), Math.abs(b.j - cj)) > Math.max(Math.abs(a.i - ci), Math.abs(a.j - cj)) ? b : a)) : null;
     if (!tile) {
@@ -506,22 +515,21 @@ export class Ground {
     tile.i = i;
     tile.j = j;
     this.holes[this.tiles.indexOf(tile)].set(x, z);
-    this.painter.paint(tile.colour, x, z, TILE, TILE, false, true);
-    this.painter.paint(tile.mask, x, z, TILE, TILE, true, true);
+    from.painter.paint(tile.colour, x, z, TILE, TILE, false, true);
+    from.painter.paint(tile.mask, x, z, TILE, TILE, true, true);
     tile.tc.needsUpdate = tile.tm.needsUpdate = true;
     tile.mesh.geometry.dispose();
-    tile.mesh.geometry = groundPatch(t, i * n, j * n, (i + 1) * n, (j + 1) * n, 1, 0, { x, z, w: TILE, h: TILE });
+    tile.mesh.geometry = groundPatch(t, c, r, c + n, r + n, 1, 0, { x, z, w: TILE, h: TILE });
+    return true;
   }
 
   dispose() {
-    this.group.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
-      const m = o.material as THREE.MeshStandardMaterial;
-      m.map?.dispose();
-      m.dispose();
-    });
-    for (const t of this.tiles) t.tm.dispose();
+    for (const t of this.tiles) {
+      t.mesh.geometry.dispose();
+      (t.mesh.material as THREE.Material).dispose();
+      t.tc.dispose();
+      t.tm.dispose();
+    }
   }
 }
 

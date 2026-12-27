@@ -6,13 +6,13 @@
 import * as THREE from "three";
 import type { WireCar, WirePerson, Vehicle } from "@rundown/traveller";
 import type { Human } from "./human";
-import type { Surface } from "./surface";
+import type { Footing } from "./surface";
 
 const MOST = 160;
 
 export class Contact {
   readonly mesh: THREE.InstancedMesh;
-  private readonly surface: Surface;
+  private readonly surface: Footing;
   private readonly dark: THREE.InstancedBufferAttribute;
   private readonly m = new THREE.Matrix4();
   private readonly p = new THREE.Vector3();
@@ -24,7 +24,7 @@ export class Contact {
   private readonly around: number;
   private i = 0;
 
-  constructor(surface: Surface, around = 0.42) {
+  constructor(surface: Footing, around = 0.42) {
     this.surface = surface;
     this.around = around;
     const g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);

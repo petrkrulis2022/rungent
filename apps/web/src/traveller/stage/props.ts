@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { opening, type Obstacle } from "@rundown/traveller";
 import { BLOCKS, dice, METAL, PLAIN, Shape, SLABS, solidMaterial, WOOD, type V3 } from "./shape";
-import type { Surface } from "./surface";
+import type { Footing } from "./surface";
 import { puddle, type Sight } from "./water";
 
 const C = (hex: string) => new THREE.Color(hex);
@@ -329,10 +329,10 @@ function van(s: Shape, o: Obstacle, floor: Floor, rnd: () => number) {
 export class Props {
   readonly group = new THREE.Group();
   private readonly made = new Map<string, { key: string; root: THREE.Group }>();
-  private readonly surface: Surface;
+  private readonly surface: Footing;
   private readonly sight?: Sight;
 
-  constructor(surface: Surface, sight?: Sight) {
+  constructor(surface: Footing, sight?: Sight) {
     this.surface = surface;
     this.sight = sight;
   }

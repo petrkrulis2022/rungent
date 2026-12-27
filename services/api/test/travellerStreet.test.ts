@@ -169,14 +169,16 @@ describe("somebody with a phone in the street", () => {
   const people = () => tv.last("tick")!.people;
 
   it("gets the piece of the map around them, just like the whole one", async () => {
-    const whole = (await ask(homePort, "GET", "/traveller/scene")).body as Scene;
+    const { pieces } = tv.last("hello")!;
+    const all = await Promise.all([...pieces.has].map(async (_, k) => (await ask(homePort, "GET", `/traveller/scene?piece=${k % pieces.cols},${Math.floor(k / pieces.cols)}`)).body as Scene));
+    const houses = all.flatMap((s) => s.buildings.filter((b) => !b.n));
     const { status, body } = await phone("GET", "scene?near=50.08645,14.41535&r=200");
     const piece = body as Scene;
     expect(status).toBe(200);
-    expect(piece.id).toBe(whole.id);
+    expect(piece.id).toBe(all[0].id);
     expect(piece.buildings.length).toBeGreaterThan(20);
-    expect(piece.buildings.length).toBeLessThan(whole.buildings.length / 4);
-    for (const b of piece.buildings.slice(0, 20)) expect(whole.buildings).toContainEqual(b);
+    expect(piece.buildings.length).toBeLessThan(houses.length / 4);
+    for (const b of piece.buildings.slice(0, 20)) expect(houses).toContainEqual(b);
     expect(piece.trees).toEqual([]);
     // The ground lies where it lay before.
     const at = (s: Scene, x: number, z: number) => {
@@ -188,7 +190,8 @@ describe("somebody with a phone in the street", () => {
     expect((g.cols - 1) * g.step).toBeLessThan(420);
     for (const [i, j] of [[0, 0], [g.cols - 1, 0], [30, 50], [g.cols - 1, g.rows - 1]]) {
       const [x, z] = [g.minX + i * g.step, g.minZ + j * g.step];
-      expect(at(piece, x, z)).toBeCloseTo(at(whole, x, z), 5);
+      const there = all.find(({ core }) => x >= core![0] && x <= core![2] && z >= core![1] && z <= core![3])!;
+      expect(Math.abs(at(piece, x, z) - at(there, x, z))).toBeLessThan(0.021);
     }
     expect((await phone("GET", "scene?near=48.2,16.37")).status).toBe(422);
     expect((await phone("GET", "scene?near=here,14.4")).status).toBe(400);

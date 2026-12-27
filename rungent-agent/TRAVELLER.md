@@ -17,6 +17,9 @@ npm run traveller     # then open the address it prints
 No keys are needed. Prague's centre comes with the code; any other city is looked up the
 first time you send him there (about a minute) and kept.
 
+He can also cross a whole city, up to 16 km in a straight line from stop to stop. See
+[Long trips](#long-trips).
+
 In the page: `1` behind him, `2` through his eyes, `3` from the side, `4` from above, `H`
 hides the panels. The small picture in the corner always shows the other view.
 
@@ -84,6 +87,47 @@ can be sent on again.
   expected time, risk and effort. A new way past an obstacle goes into `MOVES` in `moves.ts`.
   Instinct and Claude pick from the same list, so neither needs to be taught separately.
 - **Tests.** `npm test` in each of the three folders. They need no network and no keys.
+
+## Long trips
+
+A trip of more than about 3 km would need too much map at once. So the server loads only a
+strip of city along the way, about 250 to 300 m to each side, and the page draws only what is
+around him: it fetches the next streets while he drives towards them and lets go of those he
+has left behind.
+
+- **How far:** 16 km in a straight line, all stops together, and at most 34 km² of city. For
+  more he says so, and you send him there in two parts.
+- **The first time** a strip takes half a minute to a few minutes to load, depending on how
+  busy the public map servers are. The page says what it is waiting for. It is kept in
+  `services/api/.data/traveller/tiles`, so the next trip through the same streets does not
+  have to wait for those servers.
+- **On foot** he goes further than 8 km only if you tell him to walk.
+- **The strip is not the plan.** The public route planner of OpenStreetMap is asked roughly
+  which way such a trip goes, and that decides which streets are loaded. Every turn is still
+  his own decision on his own map. If the planner does not answer, he gets a wider strip
+  straight ahead.
+- **No tunnels.** He takes the streets above or around them.
+
+Tried from start to finish in the simulation on 27 December 2026. He arrived every time, without
+a jump and without a step in height. "Minutes" are his minutes; the simulation ran faster.
+
+| Trip | How | Distance | Minutes |
+|---|---|---|---|
+| Prague, Old Town Square to Budějovická | car | 6.2 km | 20 |
+| The same | bicycle | 5.9 km | 28 |
+| Prague, west to east | car | 15.5 km | 32 |
+| Prague, north to south | car | 15.7 km | 30 |
+| Prague Castle to Budějovická | on foot | 7.1 km | 108 |
+| Barcelona, Sants to Badalona | car | 15.5 km | 41 |
+
+Loading takes longest where the map knows most: the strip through Barcelona has 72,000 houses
+and takes about 20 seconds even when it is already on the disk.
+
+| Folder or file | What it does for long trips |
+|---|---|
+| `strip.ts`, `tiles.ts`, `course.ts` in the server folder | Which squares of the city a trip needs, fetching and keeping them |
+| `scene.ts` in the server folder | Cuts the drawing into pieces of 384 m |
+| `stage/city.ts` in the page folder | Builds the pieces around him, a few milliseconds per picture |
 
 ## Two ways to see the city
 
@@ -158,6 +202,7 @@ What this does and does not show:
 | Data | Used for | Licence and credit |
 |---|---|---|
 | OpenStreetMap | Streets, houses, everything on them | ODbL, "© OpenStreetMap contributors" |
+| routing.openstreetmap.de | Only on long trips: roughly which way it goes. It is told the stops, nothing else | Same data and credit. A free service for light use, so not for a launch with many users |
 | ČÚZK DMR 5G and DMP 1G | Ground, bridges and roofs in Czechia | "Terrain: ČÚZK". Their page names CC BY 4.0 for ZABAGED®, not for these two by name: ask them before a commercial launch |
 | AWS Terrain Tiles | Ground elsewhere | Credit list shown in the page |
 | Polyfork models | Car and bicycle | CC BY 4.0, credited in the page |
@@ -195,7 +240,9 @@ All under `/traveller/` on the API server.
 | | |
 |---|---|
 | `GET stream` | Everything that happens, live (server-sent events) |
-| `GET scene`, `GET places?q=` | The city around him, or with `near=lat,lng&r=300` only what is near that spot; places by name |
+| `GET scene?piece=2,5` | One piece of the city he is in. `hello` in the stream says how many there are |
+| `GET scene?near=lat,lng&r=300` | Only what is near that spot |
+| `GET places?q=` | Places by name, first around him, then anywhere |
 | `POST tell {text}` | An errand in plain words |
 | `POST go {to, from?, by?, deadlineS?, tasks?}` | An errand in fields; places by name or as coordinates, the time limit in seconds from now |
 | `POST obstacle {kind, aheadM}` | Put something in his way: `low_wall`, `high_wall`, `locked_gate`, `roadworks`, `scaffold`, `crowd`, `van`, `puddle`, `chain` |

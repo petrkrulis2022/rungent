@@ -1,7 +1,12 @@
 /** The way he means to go, drawn on the street, and a marker where it ends. */
 import * as THREE from "three";
 import type { Plan } from "@rundown/traveller";
-import type { Surface } from "./surface";
+import type { Footing } from "./surface";
+
+/** The line is laid in lengths of so many steps, only where the street is there to lay it on. */
+const LENGTH = 160;
+const STEP_M = 1.2;
+const SEEN_M = 1400;
 
 const COLOUR: Record<string, string> = { foot: "#00c96b", bike: "#ffb020", car: "#2f9bff" };
 
@@ -40,9 +45,14 @@ export class PlanLine {
   });
   private readonly pin = new THREE.Group();
   private readonly beam: THREE.Mesh;
-  private mesh: THREE.Mesh | null = null;
+  private surface: Footing | null = null;
+  /** Every step of the way: where it is, how far along, and in what colour. */
   private pts: Array<[number, number, number]> = [];
   private cum: number[] = [];
+  private colours: THREE.Color[] = [];
+  /** Here a new leg begins, and the line starts afresh. */
+  private breaks = new Set<number>();
+  private readonly laid = new Map<number, THREE.Mesh>();
   private at = 0;
   readonly goal = new THREE.Vector3();
   hasGoal = false;
@@ -66,78 +76,103 @@ export class PlanLine {
     this.group.add(this.pin);
   }
 
-  set(plan: Plan | null, surface: Surface) {
-    if (this.mesh) {
-      this.group.remove(this.mesh);
-      this.mesh.geometry.dispose();
-      this.mesh = null;
-    }
+  set(plan: Plan | null, surface: Footing) {
+    for (const k of [...this.laid.keys()]) this.lift(k);
+    this.surface = surface;
     this.pts = [];
     this.cum = [];
+    this.colours = [];
+    this.breaks.clear();
     this.at = 0;
     this.hasGoal = false;
     this.pin.visible = false;
-    if (!plan?.legs.length) return;
+    let run = 0;
+    for (const leg of plan?.legs ?? []) {
+      const c = new THREE.Color(COLOUR[leg.mode] ?? COLOUR.foot);
+      this.breaks.add(this.pts.length);
+      leg.pts.forEach((p, k) => {
+        const a = leg.pts[k - 1] ?? p;
+        const d = Math.hypot(p[0] - a[0], p[2] - a[2]);
+        const n = Math.max(1, Math.ceil(d / STEP_M));
+        for (let i = k ? 1 : n; i <= n; i++) {
+          this.pts.push([a[0] + ((p[0] - a[0]) * i) / n, a[1] + ((p[1] - a[1]) * i) / n, a[2] + ((p[2] - a[2]) * i) / n]);
+          if (k) run += d / n;
+          this.cum.push(run);
+          this.colours.push(c);
+        }
+      });
+    }
+    if (this.pts.length < 2) return;
+    this.goal.set(...this.pts[this.pts.length - 1]);
+    this.pin.position.copy(this.goal);
+    this.pin.visible = this.hasGoal = true;
+  }
+
+  private lift(k: number) {
+    const m = this.laid.get(k)!;
+    this.group.remove(m);
+    m.geometry.dispose();
+    this.laid.delete(k);
+  }
+
+  /** One length of the line, on the street he will walk on. False if that is not there yet. */
+  private lay(k: number): boolean {
+    const s = this.surface!;
+    const from = k * LENGTH;
+    const to = Math.min(this.pts.length - 1, from + LENGTH);
+    for (let i = from; i <= to; i += 20) if (!s.has(this.pts[i][0], this.pts[i][2])) return false;
+    if (!s.has(this.pts[to][0], this.pts[to][2])) return false;
     const pos: number[] = [];
-    const s: number[] = [];
+    const run: number[] = [];
     const side: number[] = [];
     const out: number[] = [];
     const col: number[] = [];
     const idx: number[] = [];
-    let run = 0;
-    for (const leg of plan.legs) {
-      const c = new THREE.Color(COLOUR[leg.mode] ?? COLOUR.foot);
-      let prev: [number, number, number] | null = null;
-      const lay: Array<[number, number, number]> = [];
-      for (const p of leg.pts) {
-        if (prev) {
-          const d = Math.hypot(p[0] - prev[0], p[2] - prev[2]);
-          const n = Math.max(1, Math.ceil(d / 1.2));
-          for (let i = 1; i <= n; i++) lay.push([prev[0] + ((p[0] - prev[0]) * i) / n, prev[1] + ((p[1] - prev[1]) * i) / n, prev[2] + ((p[2] - prev[2]) * i) / n]);
-        } else lay.push([p[0], p[1], p[2]]);
-        prev = p;
+    for (let i = from; i <= to; i++) {
+      const p = this.pts[i];
+      const a = i && !this.breaks.has(i) ? this.pts[i - 1] : p;
+      const b = i + 1 < this.pts.length && !this.breaks.has(i + 1) ? this.pts[i + 1] : p;
+      const [x, , z] = p;
+      const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+      const nx = -(b[2] - a[2]) / l;
+      const nz = (b[0] - a[0]) / l;
+      const y = Math.max(s.at(x, z, p[1]).y, s.at(x + nx * 0.1, z + nz * 0.1, p[1]).y, s.at(x - nx * 0.1, z - nz * 0.1, p[1]).y) + 0.035;
+      const c = this.colours[i];
+      for (const q of [-1, 1]) {
+        pos.push(x, y, z);
+        out.push(nx, nz);
+        side.push(q);
+        run.push(this.cum[i]);
+        col.push(c.r, c.g, c.b);
       }
-      const base = pos.length / 3;
-      for (let i = 0; i < lay.length; i++) {
-        const [x, y, z] = lay[i];
-        if (i) run += Math.hypot(x - lay[i - 1][0], z - lay[i - 1][2]);
-        const a = lay[Math.max(0, i - 1)];
-        const b = lay[Math.min(lay.length - 1, i + 1)];
-        const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-        const nx = -(b[2] - a[2]) / l;
-        const nz = (b[0] - a[0]) / l;
-        const g = Math.max(surface.at(x, z, y).y, surface.at(x + nx * 0.1, z + nz * 0.1, y).y, surface.at(x - nx * 0.1, z - nz * 0.1, y).y) + 0.035;
-        for (const k of [-1, 1]) {
-          pos.push(x, g, z);
-          out.push(nx, nz);
-          side.push(k);
-          s.push(run);
-          col.push(c.r, c.g, c.b);
-        }
-        if (i) {
-          const o = base + i * 2;
-          idx.push(o - 2, o - 1, o, o - 1, o + 1, o);
-        }
-        this.pts.push([x, g, z]);
-        this.cum.push(run);
-      }
+      const o = (i - from) * 2;
+      if (i > from && !this.breaks.has(i)) idx.push(o - 2, o - 1, o, o - 1, o + 1, o);
+      if (i === this.pts.length - 1) this.pin.position.copy(this.goal.setY(y));
     }
-    if (!idx.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute("aS", new THREE.Float32BufferAttribute(s, 1));
+    g.setAttribute("aS", new THREE.Float32BufferAttribute(run, 1));
     g.setAttribute("aSide", new THREE.Float32BufferAttribute(side, 1));
     g.setAttribute("aOut", new THREE.Float32BufferAttribute(out, 2));
     g.setAttribute("aColour", new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, this.material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 6;
-    this.group.add(this.mesh);
-    const end = this.pts[this.pts.length - 1];
-    this.goal.set(end[0], end[1], end[2]);
-    this.pin.position.copy(this.goal);
-    this.pin.visible = this.hasGoal = true;
+    const m = new THREE.Mesh(g, this.material);
+    m.frustumCulled = false;
+    m.renderOrder = 6;
+    this.group.add(m);
+    this.laid.set(k, m);
+    return true;
+  }
+
+  /** Lays what comes into sight and takes up what is far behind, a little at a time. */
+  private roll() {
+    if (this.pts.length < 2) return;
+    const here = this.cum[this.at];
+    const last = Math.floor((this.pts.length - 2) / LENGTH);
+    for (const k of [...this.laid.keys()]) if (Math.abs(this.cum[k * LENGTH] - here) > SEEN_M + 400) this.lift(k);
+    let work = 3;
+    const now = Math.floor(this.at / LENGTH);
+    for (let k = Math.max(0, now - 1); k <= last && work && this.cum[k * LENGTH] - here < SEEN_M; k++) if (!this.laid.has(k) && this.lay(k)) work--;
   }
 
   /** `high` = seen from far above, where a thin line would vanish. */
@@ -157,12 +192,13 @@ export class PlanLine {
     look(this.at, this.at + 60);
     if (best > 6) look(0, this.pts.length);
     this.at = k;
+    this.roll();
     const u = this.material.uniforms;
     u.uDone.value = this.cum[this.at] ?? 0;
     u.uTime.value = t;
     u.uWide.value = high;
     u.uStrong.value = strong;
-    if (this.mesh) this.mesh.visible = strong > 0;
+    for (const m of this.laid.values()) m.visible = strong > 0;
     const near = Math.hypot(this.goal.x - x, this.goal.z - z);
     this.beam.scale.set(Math.max(1, high * 1.4), 1, Math.max(1, high * 1.4));
     (this.beam.material as THREE.ShaderMaterial).visible = near > 4;
@@ -171,7 +207,7 @@ export class PlanLine {
   }
 
   dispose() {
-    this.mesh?.geometry.dispose();
+    for (const k of [...this.laid.keys()]) this.lift(k);
     this.material.dispose();
   }
 }
