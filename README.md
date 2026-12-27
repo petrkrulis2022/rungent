@@ -11,6 +11,24 @@ cp apps/web/.env.example apps/web/.env   # fill in your values
 pnpm dev                                  # http://localhost:5173
 ```
 
+## The Traveller
+
+A character who finds his own way through a real city: on foot, by bicycle or by car.
+Needs no keys, no database and no phone.
+
+```bash
+npm run traveller    # or: pnpm traveller. Then open the address it prints
+```
+
+How he works, how he learns and what is still missing: [rungent-agent/TRAVELLER.md](rungent-agent/TRAVELLER.md).
+
+He can also walk past you in the real street, seen through the camera of your phone. That
+needs `ngrok`; the steps are in [rungent-agent/AR-SWITCH.md](rungent-agent/AR-SWITCH.md).
+
+```bash
+npm run traveller:street    # shows a square code; scan it with the phone
+```
+
 ## Two ways to run the hunter view
 
 | Mode | URL | Uses |

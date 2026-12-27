@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@rundown/shared": path.resolve(__dirname, "../../packages/shared/src/index.ts"),
+      "@rundown/traveller": path.resolve(__dirname, "../../services/rungent-ai/src/traveller/index.ts"),
     },
   },
   server: {
@@ -32,8 +33,9 @@ export default defineConfig({
       },
       // services/api (the scenario system's spawn + movement-tick service).
       // Dev-only; production sets VITE_SCENARIO_API_URL instead.
+      // `pnpm traveller` sets RUNDOWN_API when 8787 is taken by something else.
       "/scenario-api": {
-        target: "http://localhost:8787",
+        target: process.env.RUNDOWN_API ?? "http://localhost:8787",
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/scenario-api/, ""),
       },

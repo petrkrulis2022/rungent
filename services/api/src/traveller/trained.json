@@ -1,0 +1,304 @@
+{
+ "about": {
+  "what": "Skills the traveller got from practice in simulation. No places, no people.",
+  "exercises": 1000,
+  "map": "© OpenStreetMap contributors",
+  "curve": [
+   {
+    "practised": 0,
+    "arrived": 1,
+    "seconds": 64.20749999999997,
+    "tries": 0.7069444444444445,
+    "failures": 0.175,
+    "selfError": 0.14344438986200078,
+    "misjudged": 0.04027404425304508
+   },
+   {
+    "practised": 10,
+    "arrived": 1,
+    "seconds": 63.896111111110976,
+    "tries": 0.6083333333333333,
+    "failures": 0.10277777777777777,
+    "selfError": 0.10203591900443146,
+    "misjudged": 0.056839029403396774
+   },
+   {
+    "practised": 30,
+    "arrived": 1,
+    "seconds": 63.730972222222114,
+    "tries": 0.6111111111111112,
+    "failures": 0.10833333333333334,
+    "selfError": 0.10485254529104907,
+    "misjudged": 0.047516830151028505
+   },
+   {
+    "practised": 100,
+    "arrived": 1,
+    "seconds": 63.9897222222221,
+    "tries": 0.6458333333333334,
+    "failures": 0.1361111111111111,
+    "selfError": 0.10810059569776757,
+    "misjudged": 0.041445750981167644
+   },
+   {
+    "practised": 300,
+    "arrived": 1,
+    "seconds": 65.12958333333314,
+    "tries": 0.6388888888888888,
+    "failures": 0.12083333333333333,
+    "selfError": 0.07065196618913236,
+    "misjudged": 0.0430008822585063
+   },
+   {
+    "practised": 1000,
+    "arrived": 1,
+    "seconds": 63.56749999999991,
+    "tries": 0.5986111111111111,
+    "failures": 0.0763888888888889,
+    "selfError": 0.041986389249039954,
+    "misjudged": 0.0501846769023401
+   }
+  ],
+  "best": {
+   "arrived": 1,
+   "seconds": 63.425972222222136,
+   "tries": 0.6069444444444444,
+   "failures": 0.08055555555555556,
+   "selfError": 1.0647508069575811e-10,
+   "misjudged": 0.0501846769023401
+  }
+ },
+ "skills": {
+  "vault": {
+   "bias": 13.735685273620009,
+   "height": -11.862844149390337,
+   "fatigue": 0,
+   "sure": [
+    6.175341218497208,
+    33.837876578596145,
+    0.3
+   ],
+   "tries": 97,
+   "wins": 85,
+   "seconds": {
+    "mean": 1.662606203861571,
+    "n": 97
+   }
+  },
+  "climb": {
+   "bias": 19.92595425722337,
+   "height": -8.593021697287963,
+   "fatigue": -0.1754841060866832,
+   "sure": [
+    10.718523399468266,
+    47.90539723454916,
+    0.31535561684904884
+   ],
+   "tries": 210,
+   "wins": 173,
+   "seconds": {
+    "mean": 6.137028140667843,
+    "n": 210
+   }
+  },
+  "step_over": {
+   "bias": 14.334548276942352,
+   "height": -23.2716605330065,
+   "fatigue": 0,
+   "sure": [
+    8.14763492364739,
+    23.708370603461113,
+    0.3
+   ],
+   "tries": 60,
+   "wins": 45,
+   "seconds": {
+    "mean": 2.1539932140156943,
+    "n": 60
+   }
+  },
+  "squeeze": {
+   "bias": 7.262892529946308,
+   "height": -28.76990563031498,
+   "fatigue": 0,
+   "sure": [
+    14.061951306899543,
+    36.56396776038795,
+    0.3
+   ],
+   "tries": 180,
+   "wins": 124,
+   "seconds": {
+    "mean": 9.402012057842109,
+    "n": 180
+   }
+  },
+  "duck": {
+   "bias": 18.1192963404791,
+   "height": -19.560828533797682,
+   "fatigue": 0,
+   "sure": [
+    1.6844150051503701,
+    10.782592290885143,
+    0.3
+   ],
+   "tries": 74,
+   "wins": 73,
+   "seconds": {
+    "mean": 4.416852410094482,
+    "n": 74
+   }
+  },
+  "push_through": {
+   "bias": 9.322028219381199,
+   "height": -7.242113690155809,
+   "fatigue": 0,
+   "sure": [
+    10.444996560700162,
+    22.11293229699507,
+    0.3
+   ],
+   "tries": 83,
+   "wins": 67,
+   "seconds": {
+    "mean": 14.190294285601635,
+    "n": 83
+   }
+  },
+  "jump": {
+   "bias": 13.153259176018127,
+   "height": -6.288647124889649,
+   "fatigue": 0,
+   "sure": [
+    2.548037753241749,
+    15.050150930184195,
+    0.3
+   ],
+   "tries": 34,
+   "wins": 29,
+   "seconds": {
+    "mean": 1.393837348061734,
+    "n": 34
+   }
+  },
+  "wade": {
+   "bias": 27.00000184820825,
+   "height": -3.375000231026031,
+   "fatigue": 0,
+   "sure": [
+    0.07000017087788389,
+    5.00000834082915,
+    0.3
+   ],
+   "tries": 61,
+   "wins": 61,
+   "seconds": {
+    "mean": 2.9115423144904398,
+    "n": 61
+   }
+  }
+ },
+ "pace": {
+  "level": {
+   "mean": 0.9146414211377892,
+   "n": 1836
+  },
+  "down": {
+   "mean": 0.8905126685275926,
+   "n": 498
+  },
+  "up": {
+   "mean": 0.8172501292624654,
+   "n": 517
+  },
+  "stairs_down": {
+   "mean": 1.7448496366778528,
+   "n": 69
+  },
+  "rough": {
+   "mean": 0.9201990546004696,
+   "n": 61
+  },
+  "stairs_up": {
+   "mean": 1.8064436457127406,
+   "n": 86
+  }
+ },
+ "modes": {
+  "foot": {
+   "ratio": {
+    "mean": 0.31051203558028234,
+    "n": 1076
+   },
+   "overheadS": {
+    "mean": 0,
+    "n": 1088
+   }
+  }
+ },
+ "crossings": {
+  "unmarked": {
+   "mean": 0.04891018812027452,
+   "n": 125
+  },
+  "signals": {
+   "mean": 16.94332258086102,
+   "n": 46
+  },
+  "zebra": {
+   "mean": 0.07467904867726537,
+   "n": 161
+  }
+ },
+ "lessons": [
+  {
+   "id": "skill:climb",
+   "kind": "skill",
+   "text": "I could not climb over something 2.30 m high. My limit is nearer 2.31 m high, not 2.32 m high.",
+   "n": 37,
+   "at": 1798287555571
+  },
+  {
+   "id": "skill:vault",
+   "kind": "skill",
+   "text": "I could not vault over something 1.25 m high. My limit is still about 1.15 m high.",
+   "n": 12,
+   "at": 1798287555177
+  },
+  {
+   "id": "skill:push_through",
+   "kind": "skill",
+   "text": "I could not get through a crowd 8 m deep. My limit is still about 9 m deep.",
+   "n": 16,
+   "at": 1798287554856
+  },
+  {
+   "id": "skill:squeeze",
+   "kind": "skill",
+   "text": "I could not squeeze through a gap of 0.38 m. My limit is nearer 0.35 m, not 0.34 m.",
+   "n": 56,
+   "at": 1798287553627
+  },
+  {
+   "id": "skill:step_over",
+   "kind": "skill",
+   "text": "I could not step over something 0.55 m high. My limit is nearer 0.61 m high, not 0.62 m high.",
+   "n": 15,
+   "at": 1798287550771
+  },
+  {
+   "id": "skill:jump",
+   "kind": "skill",
+   "text": "I could not jump across 2.15 m. My limit is nearer 1.99 m, not 2.02 m.",
+   "n": 6,
+   "at": 1798287540858
+  },
+  {
+   "id": "skill:duck",
+   "kind": "skill",
+   "text": "I could not duck under something 1.00 m above the ground. My limit is nearer 1.01 m above the ground, not 0.73 m above the ground.",
+   "n": 1,
+   "at": 1798287277877
+  }
+ ]
+}

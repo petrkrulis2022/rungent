@@ -6,6 +6,7 @@ interface ScenarioTile {
 }
 
 const SCENARIOS: ScenarioTile[] = [
+  { id: "traveller", title: "The Traveller", blurb: "Watch Rungent think his way through a real city.", enabled: true },
   { id: "first_contact", title: "1. First Contact", blurb: "There's something moving on your street.", enabled: true },
   { id: "takedown", title: "2. Takedown", blurb: "One shot. Make it count.", enabled: true },
   { id: "through_its_eyes", title: "6. Through Its Eyes", blurb: "See through the Rungent's own eyes.", enabled: true },

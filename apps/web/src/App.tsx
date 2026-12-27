@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { GeoProviderRoot } from "./geo/GeoContext";
 import { MockGeoPanel } from "./geo/MockGeoPanel";
 import { DeployerView } from "./views/DeployerView";
@@ -11,6 +11,8 @@ import { StashView } from "./views/StashView";
 import { BurnView } from "./views/BurnView";
 import { TheSetupView } from "./views/TheSetupView";
 import "./app.css";
+
+const TravellerView = lazy(() => import("./traveller/TravellerView"));
 
 type Role = "select" | "deployer" | "hunter" | "scenarios";
 
@@ -67,10 +69,14 @@ export default function App() {
             <BurnView onBack={() => setScenario(null)} />
           ) : scenario === "the_setup" ? (
             <TheSetupView onBack={() => setScenario(null)} />
+          ) : scenario === "traveller" ? (
+            <Suspense fallback={null}>
+              <TravellerView onBack={() => setScenario(null)} />
+            </Suspense>
           ) : (
             <ScenariosHubView onSelect={setScenario} onBack={() => setRole("select")} />
           ))}
-        {role !== "hunter" && <MockGeoPanel />}
+        {role !== "hunter" && scenario !== "traveller" && <MockGeoPanel />}
       </div>
     </GeoProviderRoot>
   );

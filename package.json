@@ -5,6 +5,8 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "dev": "pnpm --filter @rundown/web dev",
+    "traveller": "node scripts/traveller.mjs",
+    "traveller:street": "node scripts/traveller.mjs --street",
     "build": "pnpm -r build",
     "contracts:compile": "pnpm --filter @rundown/contracts compile",
     "contracts:test": "pnpm --filter @rundown/contracts test"

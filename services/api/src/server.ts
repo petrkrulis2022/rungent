@@ -27,6 +27,7 @@ import { runBurnSession } from "./runBurnSession.js";
 import { runSetupSession } from "./runSetupSession.js";
 import { sendUsdc } from "./payout.js";
 import { validateShoot, validateCollide, checkClaimDrift, checkTrackContinuity } from "./engageValidation.js";
+import { travellerRoutes } from "./traveller/routes.js";
 import ws from "ws";
 
 // Node < 22 has no native WebSocket; @supabase realtime needs one at client
@@ -627,6 +628,7 @@ async function handlePreviewRoute(req: IncomingMessage, res: ServerResponse) {
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return sendJson(res, 200, {});
   if (req.method === "GET" && req.url === "/health") return sendJson(res, 200, { ok: true });
+  if (await travellerRoutes(req, res)) return;
 
   if (req.method === "POST" && req.url === "/spawn") {
     try {

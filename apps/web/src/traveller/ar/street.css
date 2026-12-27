@@ -1,0 +1,286 @@
+/* A phone in one hand, outside, perhaps in the sun: large words, strong contrast, big buttons within reach of a thumb. */
+.st {
+  --ink: #f2f7f5;
+  --dim: #b9c6c1;
+  --card: rgba(9, 14, 17, 0.86);
+  --go: #2fd98a;
+  --side: max(14px, env(safe-area-inset-left), env(safe-area-inset-right));
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #0b1013;
+  color: var(--ink);
+  font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+html,
+body {
+  margin: 0;
+  background: #0b1013;
+  overscroll-behavior: none;
+}
+/* :where, so that every rule below is stronger than this one. */
+:where(.st h1, .st h2, .st p, .st ol) {
+  margin: 0;
+  padding: 0;
+}
+
+/* ---- pictures, one on top of the other */
+.st-view,
+.st-view > *,
+.st-map,
+.st-map > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.st-view > video {
+  object-fit: cover;
+}
+
+/* ---- the first page */
+.st-start {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: max(40px, env(safe-area-inset-top)) max(22px, var(--side)) max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.st-start h1 {
+  font-size: 32px;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.st-start ol {
+  padding-left: 1.3em;
+  display: grid;
+  gap: 8px;
+}
+.st-start ol ::marker {
+  color: var(--go);
+  font-weight: 700;
+}
+.st .st-start .st-main {
+  margin-top: 6px;
+  flex: none;
+}
+.st-small {
+  font-size: 14px;
+  color: var(--dim);
+}
+.st-problem {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #4a1d1a;
+}
+
+/* ---- words on the picture */
+.st-card {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: var(--side);
+  right: var(--side);
+  max-width: 32rem;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 11px 15px 12px;
+  border-radius: 16px;
+  background: var(--card);
+  pointer-events: none;
+}
+.st-card h2 {
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 650;
+}
+.st-card p {
+  margin-top: 2px;
+  font-size: 15px;
+  color: var(--dim);
+}
+.st-slim {
+  right: auto;
+  max-width: calc(100% - 2 * var(--side) - 68px);
+}
+.st-credit {
+  position: absolute;
+  right: var(--side);
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 72px);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #23292b;
+  font-size: 12px;
+}
+.st-foot {
+  position: absolute;
+  left: var(--side);
+  right: var(--side);
+  bottom: max(16px, env(safe-area-inset-bottom));
+  max-width: 32rem;
+  margin: 0 auto;
+  display: grid;
+  gap: 10px;
+  pointer-events: none;
+}
+.st-foot button {
+  pointer-events: auto;
+}
+.st-row {
+  display: flex;
+  gap: 10px;
+}
+.st-note,
+.st-lost {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 15px;
+}
+.st-where .st-note {
+  margin-bottom: 26px;
+}
+.st-tip {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.st-note[data-busy]::after {
+  content: " …";
+}
+.st-lost {
+  position: absolute;
+  left: var(--side);
+  right: var(--side);
+  top: 42%;
+  max-width: 24rem;
+  margin: 0 auto !important;
+  background: #4a1d1a;
+}
+
+/* ---- buttons */
+.st button {
+  appearance: none;
+  border: 0;
+  flex: 1 1 auto;
+  min-height: 54px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.st button.st-main {
+  flex-grow: 2;
+  background: var(--go);
+  color: #06251a;
+}
+.st button:active:not(:disabled) {
+  filter: brightness(0.85);
+}
+.st button:disabled {
+  color: var(--dim);
+  opacity: 0.75;
+}
+.st button.st-skip {
+  justify-self: center;
+  min-height: 44px;
+  border-radius: 22px;
+  font-size: 15px;
+}
+.st button.st-main:disabled {
+  background: #1d5a40;
+  color: #bfe3d2;
+}
+.st button:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+.st button.st-round {
+  flex: none;
+  width: 54px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.st-tools {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: var(--side);
+  display: grid;
+  gap: 10px;
+}
+
+/* ---- where he is, and what he says */
+.st-tag,
+.st-says {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.st-tag {
+  opacity: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.st-tag[data-side="left"]::before {
+  content: "‹ ";
+  color: var(--go);
+}
+.st-tag[data-side="right"]::after {
+  content: " ›";
+  color: var(--go);
+}
+/* What he says lies over the buttons for the moment that it takes. They still work. */
+.st-says {
+  opacity: 0;
+  z-index: 1;
+  max-width: 15rem;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #14191b;
+  font-weight: 600;
+  width: max-content;
+}
+.st-says::after {
+  content: "";
+  position: absolute;
+  left: clamp(18px, calc(50% + var(--tail, 0px)), calc(100% - 18px));
+  bottom: -7px;
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-top-color: #ffffff;
+  border-bottom: 0;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .st-card {
+    left: var(--side);
+    right: auto;
+    max-width: 46%;
+  }
+  .st-foot {
+    left: auto;
+    width: 46%;
+  }
+}

@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-street
 .env
 .env.local
 *.log
@@ -11,3 +12,9 @@ typechain-types
 # Character assets are licensed separately from the code; keep them local
 # until their terms are settled rather than publishing them with a push.
 apps/web/public/models/*.glb
+
+# What the traveller downloads and remembers: map areas, memory, logs.
+services/api/.data/
+
+# Films and pictures made from the running demo. Too big for git.
+media/

@@ -5,7 +5,7 @@ const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string;
 let loadPromise: Promise<void> | null = null;
 
 /** Load the Google Maps JS API once, shared across all callers. */
-function loadMapsScript(): Promise<void> {
+export function loadMapsScript(): Promise<void> {
   if (loadPromise) return loadPromise;
 
   loadPromise = new Promise((resolve, reject) => {
