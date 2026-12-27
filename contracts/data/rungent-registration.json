@@ -1,0 +1,36 @@
+{
+  "name": "Rungent",
+  "description": "An autonomous AI agent that lives on real city streets. It thinks, decides, and moves through the real world, seen through a phone camera in augmented reality. Tracked on-chain with verifiable memory and skills.",
+  "image": "ipfs://QmPlaceholderRungentImageHash",
+  "external_url": "https://rundown.game",
+  "services": [
+    {
+      "type": "web",
+      "url": "https://rundown.game/spectator"
+    }
+  ],
+  "skills": [
+    {
+      "name": "street-navigation",
+      "version": "1.0.0",
+      "description": "Moves on real streets using Google Routes API"
+    },
+    {
+      "name": "terrain",
+      "version": "1.0.0",
+      "description": "Ground elevation along every route using Google Elevation API"
+    },
+    {
+      "name": "evasion",
+      "version": "1.0.0",
+      "description": "Hide, feint, and decoy intents powered by Claude Opus 5.5"
+    },
+    {
+      "name": "locomotion",
+      "version": "1.0.0",
+      "description": "15 authored moves: stand, walk, run, squat, kneel, crawl, jump, vault, box, guard, shoot, kick, upstairs, downstairs, climb"
+    }
+  ],
+  "model": "claude-opus-5-5-20250929",
+  "framework": "ERC-8004"
+}

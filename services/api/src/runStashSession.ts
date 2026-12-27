@@ -15,6 +15,7 @@ import {
 } from "@rundown/shared";
 import { advanceIntercept, hasEscaped, tickLockState } from "./takedownPolicy.js";
 import { findApproachRoute, isDetected } from "./stashLogic.js";
+import { finalizeSession } from "./finalizeSession.js";
 import { projectPoint, computeRouteGoogle, attachElevation, type RouteComputer } from "./spawnLogic.js";
 import ws from "ws";
 
@@ -324,6 +325,7 @@ export async function runStashSession(sessionId: string): Promise<void> {
   }
 
   console.log(`[api] stash session ${sessionId} tick loop ended`);
+  await finalizeSession(sessionId);
 }
 
 function sampleAsState(route: CommittedRoute, progressM: number): SimState {

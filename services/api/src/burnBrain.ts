@@ -42,7 +42,7 @@ export async function think(params: ThinkParams): Promise<ThinkResult> {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-5",
+        model: "claude-opus-5-5-20250929",
         max_tokens: 200,
         system: [
           {

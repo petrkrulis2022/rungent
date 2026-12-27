@@ -44,7 +44,10 @@ create table demo_session (
                 ('timeout','contact_lost','manual','resolved','escaped')),
   started_at  timestamptz not null default now(),
   ends_at     timestamptz not null,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  agent_id      text,
+  result_hash   text,
+  skill_versions jsonb
 );
 
 -- ---------------------------------------------------- rungent_instance
@@ -215,7 +218,10 @@ create table decision_log (
   inputs      jsonb not null,
   intent      text not null,
   outcome     text,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  agent_id      text,
+  result_hash   text,
+  skill_versions jsonb
 );
 create index decision_log_session_created_idx on decision_log (session_id, created_at desc);
 

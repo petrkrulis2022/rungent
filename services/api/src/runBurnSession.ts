@@ -12,8 +12,10 @@ import {
   BURN_MIN_EXPOSURE_S,
   FEINT_DURATION_TICKS,
 } from "@rundown/shared";
+import { RUNGENT_AGENT_ID, RUNGENT_SKILL_VERSIONS } from "@rundown/shared";
 import { advanceIntercept, hasEscaped, tickLockState } from "./takedownPolicy.js";
 import { findBurnRoute, pickReemergeBearing, type BurnIntent } from "./burnLogic.js";
+import { finalizeSession } from "./finalizeSession.js";
 import { think } from "./burnBrain.js";
 import { bearingDeg } from "./bearingMath.js";
 import { projectPoint, computeRouteGoogle, routeBetween, attachElevation, type RouteComputer } from "./spawnLogic.js";
@@ -130,6 +132,8 @@ export async function runBurnSession(sessionId: string): Promise<void> {
       .then(async (result) => {
         intent.current = result.intent;
         await supabase.from("decision_log").insert({
+          agent_id: RUNGENT_AGENT_ID,
+          skill_versions: RUNGENT_SKILL_VERSIONS,
           session_id: sessionId,
           inputs,
           intent: result.intent,
@@ -336,4 +340,5 @@ export async function runBurnSession(sessionId: string): Promise<void> {
   }
 
   console.log(`[api] burn session ${sessionId} tick loop ended`);
+  await finalizeSession(sessionId);
 }

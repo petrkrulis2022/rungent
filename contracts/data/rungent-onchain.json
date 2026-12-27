@@ -1,0 +1,19 @@
+{
+  "agentId": "11037",
+  "globalAgentId": "eip155:84532:0x8004A818BFB912233c491871b3d84c89A494BD9e:11037",
+  "registryAddress": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "ownerAddress": "0x91200ecB46758413e4Ed3A0D2Cf13C853e2b8245",
+  "transactionHash": "0xca308f536f475458106351a0405eadf1bb9b37ef44d5e84c8082410f6a9186b9",
+  "blockNumber": 66937423,
+  "network": "base-sepolia",
+  "chainId": 84532,
+  "registeredAt": "2026-12-03T15:50:00Z",
+  "explorerUrl": "https://sepolia.basescan.org/token/0x8004A818BFB912233c491871b3d84c89A494BD9e?a=11037",
+  "skills": [
+    { "name": "street-navigation", "version": "1.0.0" },
+    { "name": "terrain", "version": "1.0.0" },
+    { "name": "evasion", "version": "1.0.0" },
+    { "name": "locomotion", "version": "1.0.0" }
+  ],
+  "model": "claude-opus-5-5-20250929"
+}

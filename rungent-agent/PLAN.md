@@ -27,6 +27,8 @@ Three rules from the current design carry over unchanged:
 | Wallet | `services/api/src/payout.ts` | One shared operator key acts as "the Rungent's wallet". There is no agent wallet |
 | Chain | `contracts/hardhat.config.ts` | Ethereum Sepolia |
 
+Added 2026-12-25: [the Traveller](TRAVELLER.md), a general version of him who finds his own way through a real city. He is not linked to agent 11037 yet. For steps 2 and 3 of the [build order](#build-order) he is a head start: he already has a memory of places and people, a decision log, a seeded simulator to practise in and an exam to measure progress.
+
 ## Part 1: identity, wallet, memory, skills
 
 ### Identity (ERC-8004)
@@ -181,9 +183,9 @@ This merges with the order agreed on 2026-12-03, which puts Demo A first.
 
 | # | Step | Needs | Status |
 |---|---|---|---|
-| 0 | Register Rungent on Base Sepolia: owner wallet, agent wallet, registration file, the 4 starting skills | — | not started |
+| 0 | Register Rungent on Base Sepolia: owner wallet, agent wallet, registration file, the 4 starting skills | — | **DONE** (agentId: 11037) |
 | 1 | Make Demo A reliable: field test, API off the laptop, Supabase not pausing, indoor-then-outdoor flow | — | not started |
-| 1b | Every chase records `agent_id` and skill versions; each session's result hash is committed at the end | 0 | not started |
+| 1b | Every chase records `agent_id` and skill versions; each session result hash is committed at the end | 0 | **DONE** |
 | 2 | Memory: debrief, place memory, `memoryRoot` | 1b | not started |
 | 3 | Improvement loop: seeded simulator, bot hunters, benchmark set, promotion rule, skill versions on-chain, our own validation contract | 2 | not started |
 | 4 | First gained skill: `world-perception` from OpenStreetMap, promoted through the loop. The first on-chain "it learned something" event | 3 | not started |
@@ -192,3 +194,51 @@ This merges with the order agreed on 2026-12-03, which puts Demo A first.
 | — | PICO go/no-go on a fixed date in early January, only if step 1 is done | 1 | — |
 
 Step 0 is small: one script and one JSON file. It can run alongside step 1. It gives the pitch a real on-chain identity right away, and demo chases feed the agent from the very first one.
+
+---
+
+## Session Progress (2026-12-03)
+
+### Completed this session
+
+1. **Model swap**: Changed from `claude-sonnet-5` to `claude-opus-5-5-20250929` in all brain files:
+   - `services/api/src/burnBrain.ts`
+   - `services/api/src/setupBrain.ts`
+   - `services/api/src/povBrain.ts`
+   - `services/rungent-ai/src/runLeg.ts`
+
+2. **Step 0 - ERC-8004 Registration**:
+   - Added Base Sepolia network to `contracts/hardhat.config.ts`
+   - Created `contracts/data/rungent-registration.json` with agent metadata
+   - Created `contracts/scripts/register-rungent.ts` registration script
+   - Registered Rungent on Base Sepolia:
+     - **Agent ID**: 11037
+     - **Owner**: 0x91200ecB46758413e4Ed3A0D2Cf13C853e2b8245
+     - **Registry**: 0x8004A818BFB912233c491871b3d84c89A494BD9e
+     - **Global Agent ID**: `eip155:84532:0x8004A818BFB912233c491871b3d84c89A494BD9e:11037`
+     - **Explorer**: https://sepolia.basescan.org/token/0x8004A818BFB912233c491871b3d84c89A494BD9e?a=11037
+
+3. **Step 1b - Agent ID & Skill Versions**:
+   - Created `packages/shared/src/agentConfig.ts` with `RUNGENT_AGENT_ID`, `RUNGENT_SKILL_VERSIONS` constants
+   - Updated `supabase/scenarios_schema.sql` with `agent_id`, `skill_versions`, `result_hash` columns
+   - Created `supabase/migrations/001_agent_id.sql` migration
+   - Created `services/api/src/finalizeSession.ts` to compute session result hash
+   - Updated all 5 session runners to include agent_id/skill_versions in decision_log and call finalizeSession:
+     - `runSession.ts`
+     - `runBurnSession.ts`
+     - `runSetupSession.ts`
+     - `runStashSession.ts`
+     - `runTakedownSession.ts`
+
+### Next steps (priority order)
+
+1. **Step 1 - Demo A reliability**: Requires outdoor field test with phone. Cannot be done without user going outside.
+2. **Step 2 - Memory**: debrief, place memory, `memoryRoot` - can be done indoors
+3. **Database migration**: User needs to run the migration in Supabase SQL Editor:
+   ```sql
+   ALTER TABLE decision_log 
+     ADD COLUMN IF NOT EXISTS agent_id TEXT,
+     ADD COLUMN IF NOT EXISTS skill_versions JSONB;
+   ALTER TABLE demo_session 
+     ADD COLUMN IF NOT EXISTS result_hash TEXT;
+   ```

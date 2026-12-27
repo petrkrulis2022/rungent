@@ -10,7 +10,9 @@ import {
   POV_BRAIN_FIRST_CALL_DELAY_S,
   POV_ALERT_DURATION_TICKS,
 } from "@rundown/shared";
+import { RUNGENT_AGENT_ID, RUNGENT_SKILL_VERSIONS } from "@rundown/shared";
 import { advancePingPong } from "./sessionPolicy.js";
+import { finalizeSession } from "./finalizeSession.js";
 import { think as povThink } from "./povBrain.js";
 import ws from "ws";
 
@@ -89,6 +91,8 @@ export async function runSession(sessionId: string): Promise<void> {
     povThink(inputs)
       .then(async (result) => {
         await supabase.from("decision_log").insert({
+          agent_id: RUNGENT_AGENT_ID,
+          skill_versions: RUNGENT_SKILL_VERSIONS,
           session_id: sessionId,
           inputs,
           intent: result.intent,
@@ -228,4 +232,5 @@ export async function runSession(sessionId: string): Promise<void> {
   }
 
   console.log(`[api] session ${sessionId} tick loop ended`);
+  await finalizeSession(sessionId);
 }

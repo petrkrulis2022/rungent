@@ -14,11 +14,12 @@ It is built as one reusable agent with an on-chain identity (ERC-8004), its own 
 
 **The long-term business is trained characters.** Characters that have learned to read and move through real places will be licensed to the next wave of AR games, once AR glasses are good enough.
 
-**Status on 3 December 2026:**
+**Status on 3 December 2026 (updated):**
 
 - **Working:** the backend, street routing, terrain elevation and the decision brain.
 - **Partly working:** the mobile AR client runs on an iPhone but has not yet shown Rungent on screen.
-- **Designed, not built:** the agent identity, memory, skills and the token.
+- **Built:** ERC-8004 agent identity registered on Base Sepolia (agentId: 11037). Every chase now records agent_id and skill versions; session result hash computed at end.
+- **Designed, not built:** agent wallet, memory, skills improvement loop, and the token.
 
 The detailed plans live in the repo: [PLAN.md](PLAN.md), [TOKEN.md](TOKEN.md) and [rungent-demo-scenarios.md](../rungent-demo-scenarios.md).
 
@@ -129,7 +130,7 @@ It starts indoors because GPS is about 50 m off inside a building and there's no
 | 3 | **Burn** | 3 min | Rungent is an agent, not a waypoint follower: it sees the hunter, hides, feints, drops decoys | Web: built and field-tested |
 | 4 | **The Setup** | 2 min | Players profit from geography: place a bike or a jammer; Rungent decides whether to buy or avoid it | Web: built and field-tested |
 | 5 | **The Stash** | 3 min | Role reversal: Rungent hunts the player's item (carried, placed or decoy) | Web: built and field-tested |
-| 6 | **Through Its Eyes** | Live | The first-person view from Rungent; the only scenario playable from a chair | Web: built. Google's photorealistic 3D tiles are blocked for this account in the EEA; using the `gmp-map-3d` workaround |
+| 6 | **Through Its Eyes** | Live | The first-person view from Rungent; the only scenario playable from a chair | Web: built, shown on Google Street View pictures, because Google's photorealistic 3D tiles are blocked for this account in the EEA |
 
 ### Game requirements
 
@@ -223,7 +224,7 @@ A candidate that doesn't beat the current version is thrown away, and the curren
 - Walking routes snapped to streets by the Google Routes API, with a straight-line fallback.
 - Ground elevation for every route point from the Google Elevation API. The client refreshes its own elevation after moving 30 m.
 - A server movement tick once per second. Rungent walks at 1.4 m/s, runs at 3.3 m/s and rides a bike at 6 m/s.
-- Google Photorealistic 3D Tiles are blocked for this account in the EEA. Through Its Eyes uses the `gmp-map-3d` element instead.
+- Google Photorealistic 3D Tiles are blocked for this account in the EEA, so Through Its Eyes falls back to Street View pictures. The `gmp-map-3d` element does work for this account; [the Traveller](TRAVELLER.md) uses it.
 
 ### Requirements
 
@@ -258,7 +259,7 @@ A candidate that doesn't beat the current version is thrown away, and the curren
 | --- | --- | --- | --- |
 | **Mobile AR** (`space/`) | Expo SDK 57, React Native 0.86, ViroReact 3.0.3; runs as a web page in iPhone Safari | Hunters, investors in Demo A | Camera, compass and tracking work on iPhone. Start flow, spawn, live position, compass arrow. Has not yet shown Rungent; the compass build is untested outside |
 | **Web** (`apps/web`) | React, Vite, react-three-fiber | All six scenarios, the deployer screen, MetaMask | Works; field-tested on Burn, Setup and Stash |
-| **Spectator** | Through Its Eyes, in the web client | Remote investors, content | Works, using `gmp-map-3d` instead of the blocked 3D tiles |
+| **Spectator** | Through Its Eyes, in the web client | Remote investors, content | Works, on Street View pictures instead of the blocked 3D tiles |
 | **AR glasses** | Viewer only, same server | Later | Waiting for a device with a camera, a 3D API and enough battery. Snap Specs is the closest |
 
 ### Requirements

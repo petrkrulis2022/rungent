@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { buildRoute, sampleRoute, type SimState, type CommittedRoute } from "@rundown/rungent-ai/simulator";
 import { ENGAGEMENT_RADIUS_M, INTERCEPT_OCCLUSION_WINDOW_S, INTERCEPT_DETOUR_TRIGGER_M } from "@rundown/shared";
 import { advanceIntercept, hasEscaped, tickLockState } from "./takedownPolicy.js";
+import { finalizeSession } from "./finalizeSession.js";
 import { progressAtDistanceFromPoint } from "./interceptLogic.js";
 import ws from "ws";
 
@@ -152,4 +153,5 @@ export async function runTakedownSession(sessionId: string): Promise<void> {
   }
 
   console.log(`[api] takedown session ${sessionId} tick loop ended`);
+  await finalizeSession(sessionId);
 }

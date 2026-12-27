@@ -116,3 +116,4 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
 // Zero-config scenario system tunables (§1.2 of the scenario spec) live in
 // their own file, additive to everything above.
 export * from "./scenarioConfig";
+export * from "./agentConfig";

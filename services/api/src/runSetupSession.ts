@@ -12,8 +12,10 @@ import {
   SETUP_STARTING_WALLET_USDC,
   SETUP_PLATFORM_RAKE_BPS,
 } from "@rundown/shared";
+import { RUNGENT_AGENT_ID, RUNGENT_SKILL_VERSIONS } from "@rundown/shared";
 import { advanceIntercept, hasEscaped, tickLockState } from "./takedownPolicy.js";
 import { toMicros, fromMicros, computeRake, evaluateBuy } from "./setupLogic.js";
+import { finalizeSession } from "./finalizeSession.js";
 import { think as setupThink } from "./setupBrain.js";
 import { sendUsdc } from "./payout.js";
 import { projectPoint, computeRouteGoogle, routeBetween, attachElevation, type RouteComputer } from "./spawnLogic.js";
@@ -161,6 +163,8 @@ export async function runSetupSession(sessionId: string): Promise<void> {
           : evaluateBuy({ priceDecimalString, walletBalanceDecimalString: walletBalance, secondsSaved, nearestHunterDistanceM });
 
         await supabase.from("decision_log").insert({
+          agent_id: RUNGENT_AGENT_ID,
+          skill_versions: RUNGENT_SKILL_VERSIONS,
           session_id: sessionId,
           inputs: { priceDecimalString, walletBalanceDecimalString: walletBalance, secondsSaved, nearestHunterDistanceM },
           intent: decision,
@@ -249,4 +253,5 @@ export async function runSetupSession(sessionId: string): Promise<void> {
   }
 
   console.log(`[api] setup session ${sessionId} tick loop ended`);
+  await finalizeSession(sessionId);
 }

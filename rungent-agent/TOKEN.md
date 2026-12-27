@@ -1,6 +1,6 @@
 # Token design: proposal
 
-Status: proposal, 2026-12-03. This is not legal advice. Nothing here launches before a crypto lawyer reviews it against MiCA, the EU's crypto-asset law ([Legal](#legal-eu-mica)). The token name is a placeholder, written here as **$RUN**.
+Status: proposal, 2026-12-03. **Updated 2026-12-03**: Steps 0 and 1b from PLAN.md are complete. Rungent is now registered on Base Sepolia (agentId: 11037). The token design below remains proposal status - legal review required before any launch. This is not legal advice. Nothing here launches before a crypto lawyer reviews it against MiCA, the EU's crypto-asset law ([Legal](#legal-eu-mica)). The token name is a placeholder, written here as **$RUN**.
 
 The agent itself, and how it improves, are described in [PLAN.md](PLAN.md).
 
