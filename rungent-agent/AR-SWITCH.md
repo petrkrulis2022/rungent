@@ -58,7 +58,9 @@ A web page in the phone's browser. No app, no Google, no exact GPS needed.
    asks for camera, motion and location, allow all three. Now you know that it works.
 
 Any town will do whose houses are on OpenStreetMap. The map of a new place loads by itself when
-the page opens there: that took 6 seconds in Valencia, 10 in Barcelona and 72 in Vienna.
+the page opens there: that took 6 seconds in Valencia, 10 in Barcelona and 72 in Vienna. Czech
+towns are the best choice: there the heights of houses and every kerb are measured, so he keeps
+to the real pavement.
 
 The link is good until you stop the program. Whoever has it can call him and stop him, so
 don't post it anywhere.
@@ -138,6 +140,13 @@ then hid him nearly everywhere. Now it moves you in front of the wall, and that 
 **Does he really come past?** 245 walks past somebody in Prague, Barcelona, Madrid and Málaga,
 calculated: he came past and said hello every time, usually at 1.2 to 1.5 m. The furthest was
 9.5 m, on a wide square.
+
+**In a smaller Czech town** (1 January 2027): the same make-believe phone was lined up to within
+10 to 25 cm at three places. At one of them he was filmed coming past: 1.25 m away, and 12 cm
+beside his true place (9 of 10 pictures: 16 cm). Of 2,635 quiet spots in that town, 97 % have
+enough house corners in sight. In 180 calculated walks past somebody on a pavement he came by at
+1.0 m (middle value); nine times he stayed more than 4 m away, mostly where that person stood at
+the edge of a road without a pavement on that side.
 
 **Not known before a real try:** how fast a real phone draws all this, how well its sensors
 keep the direction, and how exactly the houses on the map match those in your street.

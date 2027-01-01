@@ -2,7 +2,7 @@
  * The real world, one piece at a time.
  *
  * Streets, houses and stairs come from OpenStreetMap, ground heights from open
- * surveys: see sources.ts. A walk takes one square piece of a city; a trip across
+ * surveys: see sources.ts, and kerbs from a technical map: see kerbs.ts. A walk takes one square piece of a city; a trip across
  * town takes a strip along the way, see strip.ts. Everything is fetched once and
  * kept on disk: these are free public servers, and a character that walks the same
  * quarter every day has no business asking them again. One ready-made piece ships
@@ -13,7 +13,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-import { calmly, parseOsm, worldSteps, type LatLng, type OsmRaw, type World } from "@rundown/rungent-ai/traveller";
+import { calmly, parseOsm, worldSteps, type Kerb, type LatLng, type OsmRaw, type World } from "@rundown/rungent-ai/traveller";
+import { KERB_CREDIT, kerbsOf } from "./kerbs.js";
 import { covers, FAR_M, loadStrip, routeFor, type Route } from "./strip.js";
 import { metres } from "./tiles.js";
 import { boxAround, czech, czechDecks, czechRoofs, fetchGround, fetchOsm, LASER, lngM, M_PER_LAT, pause, sides, unpackGround, type Box, type Deck, type GroundData, type Roof } from "./sources.js";
@@ -27,6 +28,8 @@ interface AreaFile {
   /** Ground surveys leave bridges out. Missing where nobody has measured. */
   decks?: Deck[];
   roofs?: Roof[];
+  /** Kerbs and pavements. Missing where nobody has measured. */
+  kerbs?: Kerb[];
 }
 
 export interface Area {
@@ -93,16 +96,18 @@ async function strip(points: LatLng[], walk: boolean, onStatus: (text: string) =
   const route = await routeFor(points, walk);
   const s = await loadStrip(route, DATA_DIR, onStatus, allow);
   return async () => {
-    const world = await calmly(worldSteps(s.osm, centreOf(s.box), s.heights, s.source, { precise: s.precise, decks: s.decks.map(([lat, lng, y]) => ({ lat, lng, y })), roofs: new Map(s.roofs.map(([id, eaves, top]) => [id, [eaves, top] as const])), known: s.known }));
-    return { box: s.box, world, credits: ["© OpenStreetMap contributors", s.credit], strip: route };
+    const world = await calmly(worldSteps(s.osm, centreOf(s.box), s.heights, s.source, { precise: s.precise, decks: s.decks.map(([lat, lng, y]) => ({ lat, lng, y })), roofs: new Map(s.roofs.map(([id, eaves, top]) => [id, [eaves, top] as const])), kerbs: s.kerbs, known: s.known }));
+    return { box: s.box, world, credits: credits(s.credit, s.kerbs), strip: route };
   };
 }
 
 async function build(f: AreaFile): Promise<Area> {
   const heights = unpackGround(f.box, f.ground);
-  const world = await calmly(worldSteps(f.osm, centreOf(f.box), heights, f.ground.source, { precise: f.ground.source === LASER, decks: (f.decks ?? []).map(([lat, lng, y]) => ({ lat, lng, y })), roofs: f.roofs && new Map(f.roofs.map(([id, eaves, top]) => [id, [eaves, top] as const])) }));
-  return { box: f.box, world, credits: ["© OpenStreetMap contributors", f.ground.credit] };
+  const world = await calmly(worldSteps(f.osm, centreOf(f.box), heights, f.ground.source, { precise: f.ground.source === LASER, decks: (f.decks ?? []).map(([lat, lng, y]) => ({ lat, lng, y })), roofs: f.roofs && new Map(f.roofs.map(([id, eaves, top]) => [id, [eaves, top] as const])), kerbs: f.kerbs }));
+  return { box: f.box, world, credits: credits(f.ground.credit, f.kerbs) };
 }
+
+const credits = (ground: string, kerbs: readonly Kerb[] = []) => ["© OpenStreetMap contributors", ground, ...(kerbs.length ? [KERB_CREDIT] : [])];
 
 // ==================================================================== disk
 
@@ -157,30 +162,33 @@ async function download(box: Box, onStatus: (text: string) => void): Promise<Are
   return measured(f, onStatus);
 }
 
-/** Adds the heights of bridges and roofs where a survey has them. Without it they are estimated from the map. */
+/** Adds the heights of bridges and roofs, and the kerbs, where a survey has them. Without it they are estimated from the map. */
 async function measured(f: AreaFile, onStatus: (text: string) => void = () => {}): Promise<AreaFile> {
   if (!czech(f.box)) return f;
   const bare = unpackGround(f.box, f.ground);
   const out = { ...f };
-  onStatus("Measuring bridges and roofs");
-  try {
+  onStatus("Measuring roofs and pavements");
+  const heights = async () => {
     out.decks = await czechDecks(f.osm, bare);
     out.roofs = await czechRoofs(f.osm, parseOsm(f.osm, centreOf(f.box)), f.box, bare);
-  } catch (e) {
-    console.warn("[traveller] measured heights not available, estimating them:", e instanceof Error ? e.message : e);
-  }
+  };
+  // Two different servers: when one is down, the other still helps.
+  await Promise.all([
+    heights().catch((e) => console.warn("[traveller] measured heights not available, estimating them:", e instanceof Error ? e.message : e)),
+    kerbsOf(f.osm).then((k) => void (out.kerbs = k), (e) => console.warn("[traveller] measured pavements not available, going by the map:", e instanceof Error ? e.message : e)),
+  ]);
   return out;
 }
 
-/** Measure ground, bridges and roofs of every stored area again, without fetching the map again. */
+/** Measure ground, bridges, roofs and kerbs of every stored area again, without fetching the map again. */
 export async function measureStored(): Promise<string[]> {
   const done: string[] = [];
   for (const dir of [SHIPPED, path.join(DATA_DIR, "areas")])
     for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
       if (!name.endsWith(".json.gz")) continue;
       const f = JSON.parse((await unzip(await fs.readFile(path.join(dir, name)))).toString("utf8")) as AreaFile;
-      const g = await measured({ ...f, ground: await fetchGround(f.box), decks: undefined, roofs: undefined });
-      done.push(`${await store(g, dir)}: ${g.ground.source}, ${g.decks?.length ?? 0} spots on bridges, ${g.roofs?.length ?? 0} roofs`);
+      const g = await measured({ ...f, ground: await fetchGround(f.box), decks: undefined, roofs: undefined, kerbs: undefined });
+      done.push(`${await store(g, dir)}: ${g.ground.source}, ${g.decks?.length ?? 0} spots on bridges, ${g.roofs?.length ?? 0} roofs, ${g.kerbs?.length ?? 0} stretches of street with their kerbs`);
     }
   return done;
 }

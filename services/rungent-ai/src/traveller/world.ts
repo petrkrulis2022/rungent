@@ -3,6 +3,7 @@
  * how high is the ground here, is that a wall, can I see that person?
  */
 import { bboxOf, clamp, closestOnSegment, crossingParam, dist2, distToRing, GridIndex, inTheOpen, lerp, pointInPolygon, rightOf, segmentsCross, type LatLng, type Vec2 } from "./geo.js";
+import type { Kerb } from "./kerbs.js";
 import { parseSteps, type Building, type CityMap, type LinearBarrier, type OsmRaw, type RoofHeights } from "./osm.js";
 import { finish, type Steps } from "./steps.js";
 import { buildingIndex, graphSteps, heightSteps, insideBuilding, snapToGraph, type GEdge, type GNode, type NavGraph, type Snap, type TravelMode } from "./navgraph.js";
@@ -45,6 +46,8 @@ export interface GroundQuality {
   precise?: boolean;
   decks?: readonly DeckPoint[];
   roofs?: RoofHeights;
+  /** Where the kerbs and the pavements are. Without them every street is as wide as streets of its kind usually are. */
+  kerbs?: readonly Kerb[];
   /** Is this spot part of the piece? Streets are cut off where it ends. */
   known?: (p: LatLng) => boolean;
 }
@@ -52,13 +55,13 @@ export interface GroundQuality {
 /** `heightAt` answers in real metres above sea level; anything smoother than the raw data happens here. */
 export const buildWorld = (raw: OsmRaw, origin: LatLng, heightAt: (p: LatLng) => number, groundSource: string, quality?: GroundQuality): World => finish(worldSteps(raw, origin, heightAt, groundSource, quality));
 
-export function* worldSteps(raw: OsmRaw, origin: LatLng, heightAt: (p: LatLng) => number, groundSource: string, { precise = false, decks = [], roofs, known }: GroundQuality = {}): Steps<World> {
+export function* worldSteps(raw: OsmRaw, origin: LatLng, heightAt: (p: LatLng) => number, groundSource: string, { precise = false, decks = [], roofs, kerbs, known }: GroundQuality = {}): Steps<World> {
   const map = yield* parseSteps(raw, origin, roofs, known);
   const buildings = buildingIndex(map);
   yield;
   const box = { minX: map.box.minX - 20, minZ: map.box.minZ - 20, maxX: map.box.maxX + 20, maxZ: map.box.maxZ + 20 };
   const ground = reliefOf(box, precise ? 3 : 6, (p) => heightAt(map.frame.toLatLng(p)), precise ? 0 : 3);
-  const graph = yield* graphSteps(map, buildings);
+  const graph = yield* graphSteps(map, buildings, kerbs);
   yield* heightSteps(graph, (p) => ground.at(p), { deck: deckHeights(decks.map((d) => ({ ...map.frame.toLocal(d), y: d.y }))), trust: precise ? PRECISE_TRUST : 1 });
   yield;
   const barriers = new GridIndex<BarrierSegment>(20);

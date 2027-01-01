@@ -8,8 +8,10 @@
  */
 import { angleDelta, approach, clamp, closestOnSegment, dist2, forward, hashString, headingOf, lerp, rightOf, type Vec2, type Vec3 } from "./geo.js";
 import { besideOther, cameFrom, drivesOn, HAIRPIN, snapToGraph, type GEdge, type NavGraph, type TravelMode } from "./navgraph.js";
+import { paved, walkLine } from "./kerbs.js";
 import type { CrossingType } from "./osm.js";
 import { crossingKey } from "./planner.js";
+import { sideOf } from "./sides.js";
 import { bendPace, BIKE_SIZE, CAR_SIZE, crossingOf, gapTo, giveWay, meet, outOf, passBy, PERSON_SIZE, press, PUSHED_SIZE, scrapes, straightOn, swingAt, wayRound, type Body, type Foot, type LinePoint, type Met, type Mover, type Room, type Size } from "./traffic.js";
 import { isInsideHouse, lineOfSight, toWall, type World } from "./world.js";
 
@@ -237,6 +239,12 @@ const CROSSING_POINTS = new WeakMap<NavGraph, Map<number, CrossingPoint>>();
 
 /** Where people stroll. Nobody walks in the road where it has a pavement of its own. */
 const walkable = (e: GEdge) => e.foot && !e.underground && !e.throughHouse && !e.passage && (e.kind !== "road" || !e.way?.sidewalkSeparate);
+
+/** Metres to the right of a street's middle where its pavement is, to the left if negative: the one on the right of somebody who goes that way, or else the only one. 0 if nobody has measured one. */
+function pavementOf(e: GEdge, forwards: boolean): number {
+  const [right, left] = [sideOf(e, forwards, 1), sideOf(e, forwards, -1)];
+  return paved(right) ? walkLine(right) : paved(left) ? -walkLine(left) : 0;
+}
 
 /** Metres of such streets that hang together with each corner of this town. */
 function strolls(g: NavGraph): Float64Array {
@@ -981,8 +989,12 @@ export class StreetLife {
     const b = this.g.nodes[e.a === from ? e.b : e.a];
     const t = clamp(along / e.len, 0, 1);
     const r = rightOf(headingOf(b.x - a.x, b.z - a.z));
-    // Beside the cars or a little to the right, as far as the houses leave room for a person.
-    const off = Math.min(e.kind === "road" ? e.width / 2 + 0.6 : Math.min(side, Math.max(0, e.width / 2 - 0.35)), this.roomRight(e, from, t) - 0.45);
+    // On the pavement, beside the cars or a little to the right, as far as the houses leave room for a person.
+    const walk = pavementOf(e, from === e.a);
+    const off =
+      walk < 0
+        ? -Math.min(-walk, this.roomRight(e, e.a === from ? e.b : e.a, 1 - t) - 0.45)
+        : Math.min(walk || (e.kind === "road" ? e.width / 2 + 0.6 : Math.min(side, Math.max(0, e.width / 2 - 0.35))), this.roomRight(e, from, t) - 0.45);
     return { x: lerp(a.x, b.x, t) + r.x * off, y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t) + r.z * off };
   }
 
@@ -997,7 +1009,8 @@ export class StreetLife {
       const b = this.g.nodes[e.a === from ? e.b : e.a];
       const r = rightOf(headingOf(b.x - a.x, b.z - a.z));
       const n = Math.max(1, Math.ceil(e.len / 1.5));
-      const free = Array.from({ length: n + 1 }, (_, i) => toWall(this.world, { x: lerp(a.x, b.x, i / n), z: lerp(a.z, b.z, i / n) }, r, e.width / 2 + 1.5));
+      const far = Math.max(e.width / 2 + 0.6, Math.abs(pavementOf(e, true)), Math.abs(pavementOf(e, false))) + 0.9;
+      const free = Array.from({ length: n + 1 }, (_, i) => toWall(this.world, { x: lerp(a.x, b.x, i / n), z: lerp(a.z, b.z, i / n) }, r, far));
       // The least of its neighbours counts, too. In between it changes evenly, or people would zigzag along a slanting wall.
       room = free.map((m, i) => Math.min(m, free[i - 1] ?? m, free[i + 1] ?? m));
       known.set(key, room);

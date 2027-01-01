@@ -1003,7 +1003,7 @@ export class Traveller {
     }
     const all = planAlternatives(w.graph, from, target, beliefs);
     const by = this.mission?.by;
-    const stop = this.mission?.past && w.map.frame.toLocal(this.mission.past);
+    const stop = this.waiting();
     const walks = stop ? this.waysBy(stop, all, planRoute(w.graph, from, target)) : all;
     const plans = new Map<string, { stages: () => Stage[]; expectedS: number; metres: number; modes: TravelMode[]; stairs: number }>();
     const options: Option[] = [];
@@ -1176,8 +1176,13 @@ export class Traveller {
     });
   }
 
+  /** Where somebody stands and waits for him to come past. */
+  private waiting(): Vec2 | undefined {
+    return this.mission?.past && this.world.map.frame.toLocal(this.mission.past);
+  }
+
   private walkStage(route: Route, to?: Vec3): Stage {
-    return { type: "go", leg: { mode: "foot", path: buildMovePath(this.world, route, { from: undefined, to }), expectedS: route.timeS, startedT: 0 } };
+    return { type: "go", leg: { mode: "foot", path: buildMovePath(this.world, route, { to, past: this.waiting() }), expectedS: route.timeS, startedT: 0 } };
   }
 
   private rideStages(v: Vehicle, toVehicle: Route, ride: Route, spot: Snap, rest: Route, end: Vec3): Stage[] {
@@ -1407,7 +1412,7 @@ export class Traveller {
     leg.from = { x: this.me.x, z: this.me.z };
     // It was planned before he got here. He sets out from where he really stands.
     const { x, y, z } = this.me;
-    if (leg.mode === "foot" && dist2(leg.path.path.at(0), this.me) > 0.5) leg.path = buildMovePath(this.world, leg.path.route, { from: { x, y, z }, to: leg.path.path.at(leg.path.path.length) });
+    if (leg.mode === "foot" && dist2(leg.path.path.at(0), this.me) > 0.5) leg.path = buildMovePath(this.world, leg.path.route, { from: { x, y, z }, to: leg.path.path.at(leg.path.path.length), past: this.waiting() });
     this.s = clamp(leg.path.path.project(this.me, 0, 25).s, 0, Math.max(0, leg.path.path.length - 0.5));
     const p = leg.path.path.at(this.s);
     const r = rightOf(p.heading);

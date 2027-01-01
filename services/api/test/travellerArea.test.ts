@@ -4,7 +4,8 @@ import { deflateSync, gunzipSync, gzipSync } from "node:zlib";
 import { haversineMeters } from "@rundown/shared";
 import { buildWorld, finish, Frame, parseOsm, sampleGrid, type GroundQuality, type HeightGrid, type LatLng, type OsmRaw, type Scene } from "@rundown/rungent-ai/traveller";
 import { contains, type Area } from "../src/traveller/area";
-import { decodePng } from "../src/traveller/png";
+import { kerbsOf } from "../src/traveller/kerbs";
+import { decodePlan, decodePng } from "../src/traveller/png";
 import { Drawing } from "../src/traveller/scene";
 import { boxAround, slim } from "../src/traveller/sources";
 
@@ -159,6 +160,38 @@ describe("decodePng", () => {
 
 // ---------------------------------------------------------------- boxes
 
+/** A picture that only numbers its colours, several pixels to a byte where `bits` is less than 8. Each colour is red, green, blue and alpha. */
+function plan(width: number, height: number, colours: number[][], bits: number, which?: (x: number, y: number) => number): Buffer {
+  const stride = Math.ceil((width * bits) / 8);
+  const rows = Buffer.alloc(height * (stride + 1));
+  if (which) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows[y * (stride + 1) + 1 + ((x * bits) >> 3)] |= which(x, y) << (8 - bits - ((x * bits) % 8));
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([bits, 3, 0, 0, 0], 8);
+  const part = (of: (c: number[]) => number[]) => Buffer.from(colours.flatMap(of));
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("PLTE", part((c) => c.slice(0, 3))), chunk("tRNS", part((c) => [c[3]])), chunk("IDAT", deflateSync(rows, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+describe("decodePlan", () => {
+  const COLOURS = [[0, 0, 0, 0], [255, 255, 255, 255], [255, 254, 232, 255], [200, 10, 10, 255]];
+  const meaning = (r: number, _g: number, b: number, a: number) => (a < 128 ? 0 : r < 250 ? 3 : b > 250 ? 1 : 2);
+  const which = (n: number) => (x: number, y: number) => (x * 7 + y * 3 + x * y) % n;
+
+  it("reads what each colour stands for, however many pixels share a byte", () => {
+    for (const [bits, n] of [[8, 4], [4, 4], [2, 4], [1, 2]]) {
+      const { at, ...size } = decodePlan(plan(13, 6, COLOURS.slice(0, n), bits, which(n)), meaning);
+      expect(size).toMatchObject({ width: 13, height: 6 });
+      expect([...at]).toEqual(Array.from({ length: 13 * 6 }, (_, i) => which(n)(i % 13, Math.floor(i / 13))));
+    }
+  });
+
+  it("reads the same from a picture in full colour", () => {
+    const pixels = Array.from({ length: 13 * 6 }, (_, i) => COLOURS[which(4)(i % 13, Math.floor(i / 13))]).flat();
+    expect([...decodePlan(png(13, 6, pixels, { channels: 4, filter: (row) => row % 5 }), meaning).at]).toEqual(Array.from({ length: 13 * 6 }, (_, i) => which(4)(i % 13, Math.floor(i / 13))));
+  });
+});
+
 describe("boxAround", () => {
   it.each([0, 50.6404, -64])("reaches equally far in all four directions at latitude %d", (lat) => {
     const spot = { lat, lng: 13.8 };
@@ -201,12 +234,14 @@ interface MadeUpPlace {
   ground?: (p: LatLng) => number;
   /** the ground with houses and bridges on it */
   surface?: (p: LatLng) => number;
+  /** the technical map, metres east and north: 1 is roadway, 2 is pavement */
+  paving?: (e: number, n: number) => 0 | 1 | 2;
   /** a server that is not itself today */
   trouble?: (url: URL) => Response | undefined;
 }
 
 /** Stands in for the public servers and answers from a made-up place. Returns the list of what they were asked. */
-function publicServers({ map, ground = () => 230, surface = ground, trouble }: MadeUpPlace): URL[] {
+function publicServers({ map, ground = () => 230, surface = ground, paving, trouble }: MadeUpPlace): URL[] {
   const asked: URL[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
@@ -215,6 +250,7 @@ function publicServers({ map, ground = () => 230, surface = ground, trouble }: M
     if (bad) return bad;
     if (isMapServer(url)) return new Response(JSON.stringify(map));
     if (isSurvey(url)) return new Response(surveyPicture(url, url.pathname.includes("/dmr5g/") ? ground : surface));
+    if (isPlan(url)) return new Response(new Uint8Array(pavingPicture(url, paving)), { headers: { "Content-Type": "image/png" } });
     if (url.pathname.includes("/terrarium/")) return new Response(elevationTile(url, ground));
     throw new Error(`nobody answers at ${url.host}`);
   });
@@ -222,6 +258,17 @@ function publicServers({ map, ground = () => 230, surface = ground, trouble }: M
 }
 const isMapServer = (url: URL) => url.pathname.endsWith("/interpreter");
 const isSurvey = (url: URL) => url.host === "ags.cuzk.gov.cz";
+const isPlan = (url: URL) => url.host === "dmvs.cuzk.gov.cz";
+
+/** The technical map in its own colours. */
+function pavingPicture(url: URL, paving?: (e: number, n: number) => number): Buffer {
+  const [south, west, north, east] = url.searchParams.get("bbox")!.split(",").map(Number);
+  const [cols, rows] = ["width", "height"].map((k) => Number(url.searchParams.get(k)));
+  const colours = [[0, 0, 0, 0], [255, 255, 255, 255], [255, 254, 232, 255]];
+  if (!paving) return plan(cols, rows, colours.slice(0, 2), 1);
+  const [a, b] = [metres({ lat: north, lng: west }), metres({ lat: south, lng: east })];
+  return plan(cols, rows, colours, 8, (x, y) => paving(a.e + ((x + 0.5) / cols) * (b.e - a.e), a.n + ((y + 0.5) / rows) * (b.n - a.n)));
+}
 
 /** The survey office sends one 4-byte number for the middle of every pixel, from north to south. */
 function surveyPicture(url: URL, height: (p: LatLng) => number): Uint8Array {
@@ -716,6 +763,77 @@ describe("the drawing in pieces", () => {
   });
 });
 
+// ---------------------------------------------------------------- kerbs
+
+describe("kerbs and pavements", () => {
+  /** A street to the east with 4 m of roadway and a pavement to the north, and 3 m of roadway and nothing else to the south. */
+  const paving = (_e: number, n: number) => (n > -3 && n < 4 ? 1 : n >= 4 && n < 6 ? 2 : 0);
+  function place() {
+    const { raw, way } = sketch();
+    way({ highway: "residential", name: "Long Street" }, [-100, 0], [0, 0], [100, 0]);
+    return { map: raw, paving } satisfies MadeUpPlace;
+  }
+
+  it("are read from the technical map, left and right of every stretch", async () => {
+    const { map, paving } = place();
+    publicServers({ map, paving });
+    const kerbs = await kerbsOf(map);
+    expect(kerbs.map(([way, start]) => [way, start])).toEqual([[4, 1], [4, 2]]);
+    for (const [, , left, right] of kerbs) {
+      if (!left || !right) throw new Error("nothing seen there");
+      [4, 4, 6].forEach((m, i) => expect(Math.abs(left[i] - m)).toBeLessThan(0.3));
+      expect(Math.abs(right[0] - 3)).toBeLessThan(0.3);
+      expect(right[2]).toBe(0);
+    }
+  });
+
+  it("are read only for the stretches somebody asks for", async () => {
+    const { map, paving } = place();
+    publicServers({ map, paving });
+    expect((await kerbsOf(map, (p) => metres(p).e > -50)).map(([, start]) => start)).toEqual([2]);
+  });
+
+  it("are kept on the disk with the area, and the survey office is named", async () => {
+    const asked = publicServers(place());
+    const area = await (await freshStart()).areaFor([TOWN]);
+    expect(asked.some(isPlan)).toBe(true);
+    asked.length = 0;
+    const again = await (await freshStart()).areaFor([TOWN]);
+    expect(asked).toEqual([]);
+    for (const { world, credits } of [area, again]) {
+      expect(world.graph.edges.every((e) => e.beside)).toBe(true);
+      expect(credits.join()).toContain("technical map");
+    }
+  });
+
+  it("come from the map when the technical map is down, and the roofs are measured all the same", async () => {
+    noWaiting();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const asked = publicServers({ ...place(), trouble: (url) => (isPlan(url) ? new Response("down", { status: 500 }) : undefined) });
+    const { world, credits } = await (await freshStart()).areaFor([TOWN]);
+    expect(world.graph.edges.length).toBeGreaterThan(0);
+    expect(world.graph.edges.some((e) => e.beside)).toBe(false);
+    expect(credits.join()).not.toContain("technical map");
+    expect(asked.some(isSurvey)).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("are drawn where they are: the roadway from kerb to kerb, and the pavement beside it", () => {
+    const { map } = place();
+    const scene = sceneOf(map, undefined, { kerbs: [[4, 1, [4, 4, 6], [3, 0, 0]], [4, 2, [4, 4, 6], [3, 0, 0]]] });
+    for (const w of scene.ways) {
+      expect(w.w).toBe(7);
+      for (const { n } of along(w)) expect(n).toBeCloseTo(0.5, 1);
+    }
+    expect(scene.walks!.reduce((sum, [ax, , bx]) => sum + bx - ax, 0)).toBeCloseTo(200, 0);
+    for (const [, az, , bz, wide] of scene.walks!) {
+      expect(wide).toBe(2);
+      for (const z of [az, bz]) expect(-z).toBeCloseTo(5, 1);
+    }
+    expect(sceneOf(map).walks).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------- across town
 
 describe("a trip across town", () => {
@@ -749,10 +867,12 @@ describe("a trip across town", () => {
 
   it("loads a strip along the way, joined up from end to end, and nothing of it twice", async () => {
     noWaiting();
-    const asked = publicServers({ map: city(), trouble: planner, ground: (p) => 230 + metres(p).e * 0.01 });
+    const asked = publicServers({ map: city(), trouble: planner, ground: (p) => 230 + metres(p).e * 0.01, paving: (_e, n) => (Math.abs(n) < 4 ? 1 : Math.abs(n) < 6 ? 2 : 0) });
     const area = await (await freshStart()).areaFor([TOWN, FAR]);
     expect(area.strip).toBeDefined();
     expect(connected(area, TOWN, FAR)).toBe(true);
+    const main = area.world.graph.edges.filter((e) => e.name === "Main Street");
+    expect(main.every((e) => e.beside?.every((s) => s && s[2] > 5))).toBe(true);
     // The far ends of the side streets are not on the way.
     const { frame, buildings } = area.world.map;
     expect(buildings.length).toBeGreaterThan(28);
@@ -763,6 +883,7 @@ describe("a trip across town", () => {
     const again = await (await freshStart()).areaFor([TOWN, FAR]);
     expect(asks(asked)).toEqual([]);
     expect(again.world.graph.edges.length).toBe(area.world.graph.edges.length);
+    expect(again.world.graph.edges.map((e) => e.beside)).toEqual(area.world.graph.edges.map((e) => e.beside));
     expect(again.world.map.buildings.map((b) => b.id)).toEqual(area.world.map.buildings.map((b) => b.id));
   }, 30_000);
 

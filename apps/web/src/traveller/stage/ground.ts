@@ -90,6 +90,26 @@ export class GroundPainter {
       const [colour, kind] = SURFACES[s.s] ?? SURFACES.paving_stones;
       area(s.o, s.holes, 4, colour, kind);
     }
+    for (const [ax, az, bx, bz, wide] of scene.walks ?? []) {
+      const [colour, kind] = SURFACES.paving_stones;
+      const pad = wide / 2 + 1;
+      this.add({
+        x0: Math.min(ax, bx) - pad,
+        z0: Math.min(az, bz) - pad,
+        x1: Math.max(ax, bx) + pad,
+        z1: Math.max(az, bz) + pad,
+        layer: 5,
+        paint: (c, mask) => {
+          c.strokeStyle = mask ? MASK[kind] : colour;
+          c.lineWidth = wide;
+          c.lineCap = "round";
+          c.beginPath();
+          c.moveTo(ax, az);
+          c.lineTo(bx, bz);
+          c.stroke();
+        },
+      });
+    }
     for (const w of scene.ways) {
       if (w.b || w.d) continue; // drawn on the bridge
       const [ax, , az, bx, , bz] = w.p;

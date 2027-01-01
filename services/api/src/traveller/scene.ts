@@ -3,7 +3,7 @@
  * water, trees. A whole city would choke a browser, so it is handed out in square
  * pieces, and a viewer fetches those around him.
  */
-import { bboxOf, clamp, clipLine, clipRing, closestOnSegment, GridIndex, leadsUnderground, lerp, pave, pointInPolygon, type BBox, type GEdge, type Pieces, type Polygon, type Relief, type Scene, type Steps, type Vec2, type Vec3, type World } from "@rundown/rungent-ai/traveller";
+import { bboxOf, clamp, clipLine, clipRing, closestOnSegment, GridIndex, headingOf, leadsUnderground, lerp, pave, paved, pointInPolygon, rightOf, type BBox, type GEdge, type Pieces, type Polygon, type Relief, type Scene, type Steps, type Vec2, type Vec3, type World } from "@rundown/rungent-ai/traveller";
 import type { Area } from "./area.js";
 import { shells, type Shell } from "./shells.js";
 import { grown, tileAt } from "./tiles.js";
@@ -169,6 +169,7 @@ export class Drawing {
         ...(own(middle(b.box)) ? {} : { n: 1 as const }),
       })),
       ways: this.ways(wider(drawn, STREETS_M), (e) => e.passage || e.throughHouse || touch(this.boxOf(e), here)),
+      walks: this.walks(here),
       squares: map.areas.filter((a) => touch(a.box, wider(box, 4))).map((a) => ({ o: flat(a.outer), ...holesOf(a), s: a.surface })),
       decks: map.bridgeDecks.flatMap((d, i) => (touch(d.box, here) ? [this.deck(i)] : [])),
       green: map.green.filter((g) => touch(bboxOf(g.outer), wider(box, 4))).map((g) => ({ o: flat(g.outer), k: g.kind })),
@@ -190,8 +191,29 @@ export class Drawing {
       .map((e) => {
         const a = graph.nodes[e.a];
         const b = graph.nodes[e.b];
-        return { k: e.kind, p: [a.x, a.y, a.z, b.x, b.y, b.z].map(cm), w: cm(e.width), s: e.surface, ...(e.bridge ? { b: 1 as const } : {}), ...(this.top.has(e) ? { d: 1 as const } : {}), ...(e.passage || e.throughHouse ? { t: 1 as const } : {}), ...(e.kind === "steps" ? { steps: Math.max(1, Math.round(e.steps > 0 ? e.steps : Math.abs(b.y - a.y) / 0.165)) } : {}) };
+        // From kerb to kerb, which is seldom as far to the left as to the right of its line on the map.
+        const [left, right] = this.open(e) ? e.beside!.map((s) => (s ? s[0] : e.width / 2)) : [e.width / 2, e.width / 2];
+        const r = rightOf(headingOf(b.x - a.x, b.z - a.z));
+        const [dx, dz] = [(r.x * (right - left)) / 2, (r.z * (right - left)) / 2];
+        return { k: e.kind, p: [a.x + dx, a.y, a.z + dz, b.x + dx, b.y, b.z + dz].map(cm), w: cm(left + right), s: e.surface, ...(e.bridge ? { b: 1 as const } : {}), ...(this.top.has(e) ? { d: 1 as const } : {}), ...(e.passage || e.throughHouse ? { t: 1 as const } : {}), ...(e.kind === "steps" ? { steps: Math.max(1, Math.round(e.steps > 0 ? e.steps : Math.abs(b.y - a.y) / 0.165)) } : {}) };
       });
+  }
+
+  /** A street with its kerbs measured, under the open sky and on firm ground. */
+  private open = (e: GEdge) => e.beside !== undefined && !e.bridge && !e.passage && !e.throughHouse && !e.underground && !this.top.has(e);
+
+  /** The pavements beside measured streets. */
+  private walks(box: BBox): number[][] {
+    const { graph } = this.w;
+    return (box.minX === -Infinity ? graph.edges : graph.index.query(box).sort((p, q) => p.id - q.id)).filter((e) => this.open(e) && touch(this.boxOf(e), box)).flatMap((e) => {
+      const [a, b] = [graph.nodes[e.a], graph.nodes[e.b]];
+      const r = rightOf(headingOf(b.x - a.x, b.z - a.z));
+      return e.beside!.flatMap((s, k) => {
+        if (!paved(s)) return [];
+        const off = ((k ? 1 : -1) * (s[1] + s[2])) / 2;
+        return [[a.x + r.x * off, a.z + r.z * off, b.x + r.x * off, b.z + r.z * off, s[2] - s[1]].map(cm)];
+      });
+    });
   }
 
   private ground(c: number, r: number, cols: number, rows: number): Scene["ground"] {

@@ -4,8 +4,8 @@
  */
 import { angleDelta, dist2, headingOf, lerp, type Vec2 } from "./geo.js";
 import { usable, type GEdge } from "./navgraph.js";
-import { directionOk, distToRoute, edgeCost, PLAIN_BELIEFS, planRoute } from "./planner.js";
-import { standsWell } from "./walkpath.js";
+import { directionOk, distToRoute, edgeCost, PLAIN_BELIEFS, planRoute, type Route } from "./planner.js";
+import { buildMovePath, standsWell } from "./walkpath.js";
 import { isInsideHouse, lineOfSight, snap, type World } from "./world.js";
 
 /** One end of such a walk. */
@@ -48,6 +48,8 @@ const MOST_M = 150;
 const STEP_M = 3;
 /** The street beside them, and not the next one. */
 const PAST_M = 8;
+/** Where the pavements are known: on theirs, and not on the one across the street. */
+const CLOSE_M = 3.2;
 
 /**
  * The best few walks past the spot `at`, the best one first. `facing` is where they
@@ -136,13 +138,17 @@ export function waysPast(w: World, at: Vec2, { facing, him, most = 5 }: { facing
   const pairs = starts.flatMap((a) => ends.map((b) => ({ a, b, cost: price(a, b) }))).sort((x, y) => x.cost - y.cost);
   const plain = ({ x, z, metres, hidden }: End): PastEnd => ({ x, z, metres, hidden });
   const out: WayPast[] = [];
+  /** Past them, but on the other side of the street. */
+  const across: WayPast[] = [];
+  const close = (route: Route) => !route.steps.some((s) => s.edge.beside) || buildMovePath(w, route, { past: at }).path.project(at).d < CLOSE_M;
   for (const { a, b } of pairs.slice(0, 80)) {
-    if (out.length >= most) break;
+    if (out.length >= most || out.length + across.length >= 3 * most) break;
     // The way from one to the other may lead round the block instead.
     const [from, to] = [spot(a, 15), spot(b, 15)];
     const route = from && to && dist2(a, b) > 12 && planRoute(g, from, to);
-    if (route && distToRoute(g, route, at) < Math.max(PAST_M, here.d + 4) && !route.steps.some((s) => s.edge.throughHouse)) out.push({ from: plain(a), to: plain(b), turns: false });
+    if (route && distToRoute(g, route, at) < Math.max(PAST_M, here.d + 4) && !route.steps.some((s) => s.edge.throughHouse)) (close(route) ? out : across).push({ from: plain(a), to: plain(b), turns: false });
   }
+  out.push(...across.slice(0, most - out.length));
   if (!out.length) for (const { a, b } of pairs.slice(0, most)) out.push({ from: plain(a), to: plain(b), turns: true });
   return out;
 }

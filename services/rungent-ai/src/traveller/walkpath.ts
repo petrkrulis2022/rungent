@@ -11,9 +11,11 @@
 import { bboxOf, clamp, closestOnSegment, dist2, forward, headingOf, lerp, Path, pointInPolygon, rightOf, segmentsCross, type Vec2, type Vec3 } from "./geo.js";
 import { drivable } from "./cornering.js";
 import { besideOther, insideBuilding, type GEdge, type GNode, type NavGraph } from "./navgraph.js";
+import { paved } from "./kerbs.js";
 import type { CrossingType, WayKind } from "./osm.js";
 import { crossingKey, type Route, type RouteStep } from "./planner.js";
-import { heightOn, isInsideHouse, sideRoom, toWall, type World } from "./world.js";
+import { carriesOn, chooseSides, sideOf, tracksBeside, type Track, type Wishes } from "./sides.js";
+import { heightOn, isInsideHouse, sideRoom, toWall, wallBetween, type World } from "./world.js";
 
 export interface PathSegment {
   s0: number;
@@ -54,6 +56,7 @@ function sideOffset(e: GEdge, forwards: boolean): { preferred: number[]; width: 
   // An archway is narrower than the street that leads through it.
   if (e.passage || e.throughHouse) return { preferred: [0], width: 1.2 };
   const half = e.width / 2;
+  if (measured(e)) return { preferred: tracksBeside(e, forwards, e.len).map((l) => l.off), width: 1.8 };
   if (e.kind === "road") {
     const sw = e.way?.sidewalk ?? "none";
     if (sw !== "none") {
@@ -71,10 +74,20 @@ function sideOffset(e: GEdge, forwards: boolean): { preferred: number[]; width: 
   return { preferred: [0], width: e.width };
 }
 
+/** A street whose kerbs are known. In a lane without any pavement people walk where they like. */
+const measured = (e: GEdge) => e.beside !== undefined && !e.passage && !e.throughHouse && (e.kind === "road" || e.beside.some(paved));
+
+/** How high he stands beside a street: on the ground that is drawn there. A bridge carries its pavements with it. */
+const footing = (w: World, e: GEdge, t: number, p: Vec2): number => (measured(e) && !e.bridge ? w.paved.at(p) : heightOn(w, e, t));
+
 /** That far beside the middle of the way, or only as far as the walls allow. */
-function besideMiddle(w: World, e: GEdge, middle: Vec2, heading: number, off: number): number {
+function besideMiddle(w: World, e: GEdge, middle: Vec2, heading: number, off: number, forwards = true): number {
   if (off === 0 || e.passage || e.bridge) return off;
-  const room = sideRoom(w, middle, heading, off > 0 ? 1 : -1, Math.abs(off) + 0.45, false);
+  const side = off > 0 ? 1 : -1;
+  const most = Math.abs(off) + 0.45;
+  const r = rightOf(heading);
+  // Between the road and its pavement there may be a railing. He does not climb over it, he comes along behind it.
+  const room = paved(sideOf(e, forwards, side)) ? toWall(w, middle, { x: r.x * side, z: r.z * side }, most) : sideRoom(w, middle, heading, side, most, false);
   return Math.sign(off) * Math.min(Math.abs(off), Math.max(0, room - 0.45));
 }
 
@@ -90,7 +103,8 @@ export function standingSpot(w: World, edge: GEdge, near: Vec2): Vec3 {
   const side = Math.sign((near.x - middle.x) * r.x + (near.z - middle.z) * r.z);
   const { preferred } = sideOffset(edge, true);
   const off = besideMiddle(w, edge, middle, heading, preferred.find((p) => Math.sign(p) === side) ?? preferred[0]);
-  return { x: middle.x + r.x * off, y: heightOn(w, edge, t), z: middle.z + r.z * off };
+  const p = { x: middle.x + r.x * off, z: middle.z + r.z * off };
+  return { ...p, y: footing(w, edge, t, p) };
 }
 
 /**
@@ -156,6 +170,178 @@ function layout(w: World, g: NavGraph, steps: RouteStep[], stands?: Vec2): Raw[]
     }
   }
   return pts;
+}
+
+/** So far on he looks for the spot where two pavements meet. */
+const CORNER_M = 16;
+/** A pavement that stops goes on after so many metres, or not at all. */
+const GAP_M = 15;
+/** Nobody walks back along his own way for longer than this because of a mistake on the map. */
+const RETURN_M = 160;
+
+/**
+ * A way through streets whose pavements are known: along them, round the corners from one
+ * to the next, and straight across the road where he has to.
+ */
+function alongPavements(w: World, g: NavGraph, steps: RouteStep[], wishes: Wishes): Raw[] {
+  const inHouses = (st: RouteStep, off: number) => {
+    const [a, b] = [g.nodes[st.from], g.nodes[st.to]];
+    const r = rightOf(headingOf(b.x - a.x, b.z - a.z));
+    return [0.2, 0.5, 0.8].filter((t) => isInsideHouse(w, { x: lerp(a.x, b.x, t) + r.x * off, z: lerp(a.z, b.z, t) + r.z * off })).length;
+  };
+  const tracks = steps.map((st): Track[] => {
+    const forwards = st.edge.a === st.from;
+    const len = st.edge.len * (st.t1 - st.t0);
+    const all = measured(st.edge) ? tracksBeside(st.edge, forwards, len) : sideOffset(st.edge, forwards).preferred.map((off, i) => ({ off, cost: i * 0.05 * len }));
+    return all.length > 1 ? all.map((l) => ({ ...l, cost: l.cost + len * inHouses(st, l.off) })) : all;
+  });
+  const offs = chooseSides(g, steps, tracks, wishes);
+  /** The pavement goes on from step k - 1 to step k. */
+  const goesOn = (k: number) => k > 0 && k < steps.length && offs[k] * offs[k - 1] > 0 && carriesOn(g, steps[k - 1], steps[k]);
+  const onPavement = (k: number) => paved(sideOf(steps[k].edge, steps[k].edge.a === steps[k].from, offs[k] > 0 ? 1 : -1));
+  // Where a drive cuts through the pavement he walks straight on.
+  for (let k = 1, j = 1; k < steps.length; k = j + 1) {
+    let metres = 0;
+    for (j = k; goesOn(j) && !onPavement(j); j++) metres += steps[j].edge.len;
+    if (j === k || !onPavement(k - 1) || !goesOn(j) || metres > GAP_M) continue;
+    for (let i = k; i < j; i++) offs[i] = lerp(offs[k - 1], offs[j], (i - k + 1) / (j - k + 1));
+  }
+  const line: Raw[] = [];
+  const corners: number[] = [];
+  steps.forEach((st, k) => {
+    const [a, b] = [g.nodes[st.from], g.nodes[st.to]];
+    const h = headingOf(b.x - a.x, b.z - a.z);
+    const r = rightOf(h);
+    const [first, last] = [goesOn(k) ? (offs[k - 1] + offs[k]) / 2 : offs[k], goesOn(k + 1) ? (offs[k] + offs[k + 1]) / 2 : offs[k]];
+    const n = Math.max(1, Math.round((st.edge.len * (st.t1 - st.t0)) / 1.1));
+    if (k && !goesOn(k) && Math.max(Math.abs(offs[k - 1]), Math.abs(offs[k])) > 0.5) corners.push(line.length);
+    for (let i = 0; i <= n; i++) {
+      const t = lerp(st.t0, st.t1, i / n);
+      const c = { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t) };
+      const off = besideMiddle(w, st.edge, c, h, i * 2 < n ? lerp(first, offs[k], (i * 2) / n) : lerp(offs[k], last, (i * 2) / n - 1), st.edge.a === st.from);
+      const p = { x: c.x + r.x * off, z: c.z + r.z * off };
+      line.push({ ...p, y: footing(w, st.edge, st.from === st.edge.a ? t : 1 - t, p), edge: st.edge, from: st.from });
+    }
+  });
+  const out: Raw[] = [];
+  let next = 0;
+  for (const c of corners) {
+    // The corner before this one may have cut it off already.
+    if (c < next) continue;
+    out.push(...line.slice(next, c));
+    next = c;
+    const met = meetAt(w, out, line.slice(c, c + CORNER_M * 3));
+    if (!met) continue;
+    out.length = met.keep;
+    out.push(met.at);
+    next += met.skip;
+  }
+  out.push(...line.slice(next));
+  return cutSharp(w, withoutReturns(w, out.filter((p, i) => i === 0 || dist2(p, out[i - 1]) > 0.2)));
+}
+
+/** Nobody walks into the point of a sharp corner and out again: a few steps before it he goes straight across to the other side. */
+function cutSharp(w: World, pts: Raw[]): Raw[] {
+  const CUT_M = 4;
+  const street = (p: Raw) => p.edge.kind === "crossing" || measured(p.edge);
+  const out: Raw[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    out.push(pts[i]);
+    if (i + 1 >= pts.length || !street(pts[i])) continue;
+    /** The point a few metres on from here, or back from here. */
+    const off = (line: readonly Raw[], k: number, by: 1 | -1) => {
+      for (let s = 0; line[k + by] && s < CUT_M && !KEEP_IN_LINE.has(line[k + by].edge.kind) && !inArch(line[k + by].edge); k += by) s += dist2(line[k], line[k + by]);
+      return k;
+    };
+    const [from, to] = [off(out, out.length - 1, -1), off(pts, i, 1)];
+    const [a, p, b] = [out[from], pts[i], pts[to]];
+    const [da, db] = [dist2(a, p), dist2(p, b)];
+    if (da < 1 || db < 1) continue;
+    const ahead = ((p.x - a.x) * (b.x - p.x) + (p.z - a.z) * (b.z - p.z)) / (da * db);
+    if (ahead > -0.17 || touchesHouse(w, a, b) || wallBetween(w, a, b)) continue;
+    out.length = from + 1;
+    i = to - 1;
+  }
+  return out;
+}
+
+/**
+ * Two streets can share a pavement, and the map does not know it: it sends him on to the corner
+ * and back again. Once he is where he has been a moment ago, he can leave out all there was in between.
+ */
+function withoutReturns(w: World, pts: Raw[]): Raw[] {
+  const SAME_M = 2.3;
+  const key = (x: number, z: number) => Math.round(x / SAME_M) * 100_003 + Math.round(z / SAME_M);
+  const been = new Map<number, number[]>();
+  const out: Raw[] = [];
+  /** How far along the whole line each kept point was. */
+  const at: number[] = [];
+  let s = 0;
+  pts.forEach((p, i) => {
+    if (i) s += dist2(pts[i - 1], p);
+    let back = -1;
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++)
+        for (const k of been.get(key(p.x + dx * SAME_M, p.z + dz * SAME_M)) ?? []) {
+          const q = out[k];
+          if (k >= out.length || (back >= 0 && k >= back) || s - at[k] < 4 * SAME_M || s - at[k] > RETURN_M) continue;
+          if (dist2(p, q) < SAME_M && Math.abs(p.y - q.y) < 0.35 && !wallBetween(w, p, q) && !touchesHouse(w, p, q)) back = k;
+        }
+    if (back >= 0) out.length = at.length = back + 1;
+    const cell = key(p.x, p.z);
+    const list = been.get(cell);
+    if (list) list.push(out.length);
+    else been.set(cell, [out.length]);
+    out.push(p);
+    at.push(s);
+  });
+  return out;
+}
+
+/**
+ * Where two lines meet, or would meet if both went on: the first may end too far on, and
+ * the second begin too late. Keeps so many points of the first, and skips so many of the second.
+ */
+function meetAt(w: World, before: readonly Raw[], after: readonly Raw[]): { at: Raw; keep: number; skip: number } | null {
+  /** A line from the corner outwards, and how far each point is from there. It begins with what lies beyond its end. */
+  const reach = (line: readonly Raw[]) => {
+    const [end, back] = line;
+    const d = back ? dist2(back, end) : 0;
+    const out = d > 0.01 ? [{ p: { x: end.x + ((end.x - back.x) / d) * CORNER_M, z: end.z + ((end.z - back.z) / d) * CORNER_M }, s: -CORNER_M, i: -1 }] : [];
+    for (let i = 0, s = 0; i < line.length && s < CORNER_M * 1.5; i++) {
+      if (i) s += dist2(line[i - 1], line[i]);
+      out.push({ p: line[i], s, i });
+    }
+    return out;
+  };
+  const a = reach(before.slice(-CORNER_M * 3).reverse());
+  const b = reach(after);
+  let best: { x: Vec2; keep: number; skip: number } | null = null;
+  const gap = dist2(before[before.length - 1], after[0]);
+  // Two lines that nearly touch already do not meet anywhere else.
+  let least = 2 + 2 * gap;
+  for (let i = 1; i < a.length; i++)
+    for (let j = 1; j < b.length; j++) {
+      if (!segmentsCross(a[i - 1].p, a[i].p, b[j - 1].p, b[j].p)) continue;
+      const x = meeting(a[i - 1].p, a[i].p, b[j - 1].p, b[j].p);
+      const far = Math.abs(a[i].s - dist2(x, a[i].p)) + Math.abs(b[j].s - dist2(x, b[j].p));
+      if (far < least) [least, best] = [far, { x, keep: before.length - a[i].i, skip: b[j].i }];
+    }
+  if (!best || isInsideHouse(w, best.x)) {
+    // One of them turns away before it gets there, or there is a house. Then straight over where that saves a detour, which is never across a corner.
+    let most = 1;
+    let cut: { keep: number; skip: number } | null = null;
+    for (const p of a)
+      for (const q of b) {
+        const saves = p.s + q.s + gap - 1.6 * dist2(p.p, q.p);
+        if (p.i < 0 || q.i < 0 || saves <= most || touchesHouse(w, p.p, q.p)) continue;
+        [most, cut] = [saves, { keep: before.length - p.i, skip: q.i }];
+      }
+    return cut && { at: after[cut.skip], keep: cut.keep, skip: cut.skip + 1 };
+  }
+  const next = after[0];
+  const y = next.edge.bridge || before[before.length - 1].edge.bridge ? next.y : w.paved.at(best.x);
+  return { at: { ...next, ...best.x, y }, keep: best.keep, skip: best.skip };
 }
 
 /** Round the corners off, but never through a wall and never off the stairs. */
@@ -463,12 +649,14 @@ function offTheWalls(w: World, pts: Raw[]): Raw[] {
 /**
  * `lead` is ground to cover before the route begins: the way back out of a dead end.
  * `aside` begins a ride in its lane, level with `from`: whoever rides comes over when there is room.
+ * `past`: somebody waits there for him, so he had better come by on their side of the street.
  */
-export function buildMovePath(w: World, route: Route, opts: { from?: Vec3; to?: Vec3; aside?: boolean; lead?: Array<Vec3 & { edge: GEdge }> } = {}): MovePath {
+export function buildMovePath(w: World, route: Route, opts: { from?: Vec3; to?: Vec3; aside?: boolean; lead?: Array<Vec3 & { edge: GEdge }>; past?: Vec2 } = {}): MovePath {
   const g = w.graph;
   let raw: Raw[];
   if (route.mode === "foot") {
-    raw = relax(w, unfold(cutLoops(layout(w, g, route.steps, opts.from))), 9, 1.5);
+    const line = route.steps.some((st) => measured(st.edge)) ? alongPavements(w, g, route.steps, opts) : layout(w, g, route.steps, opts.from);
+    raw = relax(w, unfold(cutLoops(line)), 9, 1.5);
     if (opts.from && !opts.lead) raw = cutIn(w, raw, opts.from);
   }
   else raw = wheelPath(w, route);

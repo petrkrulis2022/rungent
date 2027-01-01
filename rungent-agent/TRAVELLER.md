@@ -32,7 +32,7 @@ the camera picture. How to do it, and what it cannot do yet: [AR-SWITCH.md](AR-S
 | | |
 |---|---|
 | **Travels** | On foot, by bicycle or by car, and he chooses which. He walks to the car, drives on the road, parks, and walks the rest. |
-| **Stays on the ground** | Heights come from measured terrain. He uses steps, bridges, ramps and passages, and never walks through a house. Where a road has no pavement he keeps to its edge until the next one begins. |
+| **Stays on the ground** | Heights come from measured terrain. He uses steps, bridges, ramps and passages, and never walks through a house. In Czech towns he knows every kerb and keeps to the real pavement; see [Pavements](#pavements). Where a road has none he keeps to its edge until the next one begins. |
 | **Drives like a driver** | Keeps to his lane and to one-way streets, slows down before a corner and takes it as wide as a real car has to, eases off for people who cross, and passes parked cars with some air. If the road is closed he backs out to the last corner, turns round in three goes, parks somewhere else, or pulls over and walks. A bicycle he turns round by hand, and he gets off and pushes it past what he cannot ride round, walking on the side where there is room. |
 | **Gets past things** | Steps over, vaults, climbs, jumps, ducks, squeezes past, says "excuse me", waits, or takes another street. |
 | **Behaves in traffic** | Waits at lights and kerbs, steps aside for a car, walks round people. Drivers stop for him and make room when he backs up or turns round, and he does the same for them. In front of a closed road the whole queue sorts itself out. |
@@ -46,9 +46,9 @@ the camera picture. How to do it, and what it cannot do yet: [AR-SWITCH.md](AR-S
 ## How it works
 
 ```
-open map + measured ground          area.ts, osm.ts, terrain.ts, navgraph.ts, paving.ts
+open map + measured ground          area.ts, osm.ts, terrain.ts, navgraph.ts, paving.ts, kerbs.ts
         ↓
-a plan: which way, by what          planner.ts, walkpath.ts, cornering.ts
+a plan: which way, by what          planner.ts, walkpath.ts, sides.ts, cornering.ts
         ↓
 a step, twenty times a second       traveller.ts, traffic.ts, turning.ts, wheeling.ts, life.ts
         ↓
@@ -87,6 +87,29 @@ can be sent on again.
   expected time, risk and effort. A new way past an obstacle goes into `MOVES` in `moves.ts`.
   Instinct and Claude pick from the same list, so neither needs to be taught separately.
 - **Tests.** `npm test` in each of the three folders. They need no network and no keys.
+
+## Pavements
+
+OpenStreetMap draws a street as one line and often does not say whether it has a pavement. In
+Czechia the regions keep a technical map with every kerb in it, and the survey office ČÚZK
+shows all of them as one public plan. When a Czech town is loaded, `kerbs.ts` in the server
+folder reads that plan across every street, every two metres: how far the roadway reaches to
+the left and to the right, and where the pavement runs.
+
+From that he knows which side of a street he can walk on, where he has to cross, and how wide
+the road is for a car. The page draws the roads and pavements where they really are.
+
+Measured on 1 January 2027 in a Czech town of 18 km², by comparing random walks with the same
+plan: along streets he is on a pavement 82 % of the way instead of 34 %, and on the roadway
+13 % instead of 57 %. What is left are streets without a pavement, and crossings.
+
+- **Where it works:** in every Czech town you send him to for the first time, and on long
+  trips. The centre of Prague that comes with the code goes by OpenStreetMap as before: there
+  the map has the pavements already, and measuring them changed nothing. Places that were
+  stored before this was built stay as they are, too. `npx tsx src/traveller/prepare.ts
+  --heights` in `services/api` measures all stored places again.
+- **Elsewhere, or when that server is down,** he goes by OpenStreetMap alone.
+- It adds about 10 seconds to the first visit of a town, and up to 30 to a long trip.
 
 ## Long trips
 
@@ -132,7 +155,7 @@ and takes about 20 seconds even when it is already on the disk.
 ## Two ways to see the city
 
 - **Drawn city** (always available). House outlines, streets, steps, trees, lamps and benches
-  are real, from OpenStreetMap; in Czechia the house heights are measured too. Colours and
+  are real, from OpenStreetMap; in Czechia house heights, kerbs and pavements are measured too. Colours and
   windows are made up.
 - **Google's photos** (needs `VITE_GOOGLE_MAPS_API_KEY`, and the key only accepts
   `http://localhost:5173`). Uses the `gmp-map-3d` element. Under arches the page switches to
@@ -204,6 +227,7 @@ What this does and does not show:
 | OpenStreetMap | Streets, houses, everything on them | ODbL, "© OpenStreetMap contributors" |
 | routing.openstreetmap.de | Only on long trips: roughly which way it goes. It is told the stops, nothing else | Same data and credit. A free service for light use, so not for a launch with many users |
 | ČÚZK DMR 5G and DMP 1G | Ground, bridges and roofs in Czechia | "Terrain: ČÚZK". Their page names CC BY 4.0 for ZABAGED®, not for these two by name: ask them before a commercial launch |
+| Technical map of the Czech regions, through ČÚZK | Kerbs and pavements in Czechia | Public part: free for any use, without login. Credited as "technical map of the Czech regions, © ČÚZK" in the page |
 | AWS Terrain Tiles | Ground elsewhere | Credit list shown in the page |
 | Polyfork models | Car and bicycle | CC BY 4.0, credited in the page |
 | Google Maps | Only to look at | Not stored, not learned from, not used in any test |

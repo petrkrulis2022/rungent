@@ -1,6 +1,7 @@
 /** Public surface of the Traveller. Everything here is pure: no network, no disk. */
 export * from "./geo.js";
 export * from "./osm.js";
+export * from "./kerbs.js";
 export * from "./clip.js";
 export * from "./steps.js";
 export * from "./terrain.js";
@@ -11,6 +12,7 @@ export * from "./world.js";
 export * from "./nearby.js";
 export * from "./planner.js";
 export * from "./passing.js";
+export * from "./sides.js";
 export * from "./walkpath.js";
 export * from "./moves.js";
 export * from "./memory.js";

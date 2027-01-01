@@ -8,6 +8,7 @@
  */
 import { angleDelta, clamp, closestOnSegment, dist2, headingOf, lerp, type Vec2, type Vec3 } from "./geo.js";
 import { alongRoad, HAIRPIN, usable, type GEdge, type NavGraph, type Snap, type TravelMode } from "./navgraph.js";
+import { paved } from "./kerbs.js";
 import type { CrossingType, Way } from "./osm.js";
 
 /** What the traveller believes about its own pace and the places on the map. Memory implements this. */
@@ -77,7 +78,7 @@ function comfort(e: GEdge, style: RouteStyle): number {
   let c = 1;
   if (e.kind === "road") {
     const major = e.way?.tags.highway?.startsWith("primary") || e.way?.tags.highway?.startsWith("secondary");
-    c = e.way?.sidewalkSeparate ? 2.6 : e.way?.sidewalk !== "none" ? 1.1 : major ? 2.4 : 1.35;
+    c = e.way?.sidewalkSeparate ? 2.6 : e.way?.sidewalk !== "none" || e.beside?.some(paved) ? 1.1 : major ? 2.4 : 1.35;
   } else if (e.kind === "service") c = 1.2;
   else if (e.kind === "cycleway") c = 1.5;
   else if (e.kind === "living") c = e.way?.sidewalkSeparate ? 1.2 : 1.05;

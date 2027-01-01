@@ -7,7 +7,7 @@
  *
  * Data © OpenStreetMap contributors, ODbL.
  */
-import { Frame, bboxOf, clamp, pointInRing, ringArea, ringCentroid, dist2, type BBox, type LatLng, type Polygon, type Vec2 } from "./geo.js";
+import { Frame, bboxOf, clamp, pointInPolygon, pointInRing, ringArea, ringCentroid, dist2, type BBox, type LatLng, type Polygon, type Vec2 } from "./geo.js";
 import { finish, type Steps } from "./steps.js";
 
 export interface OsmElement {
@@ -455,8 +455,11 @@ export function* parseSteps(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights, kn
     if (denied(tags.access) || denied(tags.foot) || tags.indoor === "yes" || Number(tags.layer ?? 0) < 0 || Number((tags.level ?? "0").split(";")[0]) < 0) return;
     map.areas.push({ id, nodes: ids, outer, holes, name: tags.name, nameEn: tags["name:en"], surface: tags.surface ?? "paving_stones", box: bboxOf(outer) });
   };
+  /** Houses that the map puts one level above the street. */
+  const upstairs = new Set<string>();
   const addPolygon = (id: string, tags: Record<string, string>, ids: number[], outer: Vec2[], holes: Vec2[][]) => {
     if (outer.length < 3) return;
+    if (Number(tags.layer) >= 1) upstairs.add(id);
     if (tags.building !== undefined || tags["building:part"] !== undefined) {
       // A chapel under the square is no house on it.
       const below = tags.location === "underground" || Number(tags.layer ?? 0) < 0;
@@ -550,12 +553,43 @@ export function* parseSteps(raw: OsmRaw, origin: LatLng, roofs?: RoofHeights, kn
   yield;
   if (roofs) useMeasured(map.buildings, roofs);
   finishBuildings(map.buildings);
+  raiseBridges(map, upstairs);
   yield;
   const all: Vec2[] = [];
   for (const w of map.ways) all.push(...w.pts);
   for (const b of map.buildings) all.push({ x: b.box.minX, z: b.box.minZ }, { x: b.box.maxX, z: b.box.maxZ });
   map.box = all.length ? bboxOf(all) : map.box;
   return map;
+}
+
+/** So high above the street a passage from house to house begins. */
+const HEADROOM_M = 4.2;
+/** Larger than this is no passage but a house of its own, which stands on the ground next to the street. */
+const PASSAGE_M2 = 400;
+/** A passage is mostly above the street: so many square metres of it at most for every metre of street below. */
+const PER_M = 20;
+
+/** A small house one level up with a street below it is a bridge from one house to the next: people walk and drive through under it. */
+function raiseBridges(map: CityMap, upstairs: ReadonlySet<string>) {
+  for (const b of map.buildings) {
+    const size = Math.abs(ringArea(b.outer));
+    if (!upstairs.has(b.id) || !b.blocks || b.minH > 0 || size > PASSAGE_M2) continue;
+    let below = 0;
+    for (const w of map.ways) {
+      if (w.layer >= 1 || w.passage || w.underground) continue;
+      for (let i = 1; i < w.pts.length; i++) {
+        const [p, q] = [w.pts[i - 1], w.pts[i]];
+        if (Math.max(p.x, q.x) < b.box.minX || Math.min(p.x, q.x) > b.box.maxX || Math.max(p.z, q.z) < b.box.minZ || Math.min(p.z, q.z) > b.box.maxZ) continue;
+        const d = dist2(p, q);
+        const n = Math.ceil(d * 2);
+        for (let k = 0.5; k < n; k++) if (pointInPolygon({ x: p.x + ((q.x - p.x) * k) / n, z: p.z + ((q.z - p.z) * k) / n }, b)) below += d / n;
+      }
+    }
+    if (below < 3 || size > PER_M * below) continue;
+    b.blocks = false;
+    b.minH = HEADROOM_M;
+    b.height = Math.max(b.height, HEADROOM_M + 3);
+  }
 }
 
 /** A measured height beats a counted storey: old towns are full of houses with "2 levels" that are 20 m tall. */

@@ -242,6 +242,8 @@ export interface Scene {
   }>;
   /** p = ax,ay,az,bx,by,bz; b = a bridge; d = runs on top of a bridge's outline, which reaches past the bridge itself; t = through a house, under an arch */
   ways: Array<{ k: WayKind; p: number[]; w: number; s: string; b?: 1; d?: 1; t?: 1; steps?: number }>;
+  /** Pavements that were measured beside a street, each as ax, az, bx, bz and its width. */
+  walks?: number[][];
   squares: Array<{ o: number[]; holes?: number[][]; s: string }>;
   decks: number[][];
   /** at = where it falls: its height in the four corners of the piece, north-west, north-east, south-west, south-east */

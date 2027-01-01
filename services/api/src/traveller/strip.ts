@@ -6,8 +6,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-import { parseOsm, type LatLng, type OsmRaw, type TravelMode } from "@rundown/rungent-ai/traveller";
+import { parseOsm, type Kerb, type LatLng, type OsmRaw, type TravelMode } from "@rundown/rungent-ai/traveller";
 import { courses } from "./course.js";
+import { kerbsOf } from "./kerbs.js";
 import { czech, czechDecks, czechGround, czechRoofs, fetchOsm, fewAtOnce, LASER, packGround, unpackGround, unpackHeights, worldTiles, type Box, type Deck, type GroundData, type Roof } from "./sources.js";
 import { along, around, blocksOf, boundsOf, boxOf, cornerOf, groundOver, grown, join, metres, PX, sampled, share, sizeOf, tileAt, tilesOf, type Block, type Tiles } from "./tiles.js";
 
@@ -85,6 +86,7 @@ export interface Strip {
   credit: string;
   decks: Deck[];
   roofs: Roof[];
+  kerbs: Kerb[];
 }
 
 /** `allow` says no when the public servers have been asked too often. */
@@ -117,8 +119,8 @@ export async function loadStrip({ tiles }: Route, dir: string, onStatus: (text: 
   const heights = groundOver(ground.heights);
   const precise = [...tiles].every((t) => ground.laser.has(t));
   const known = (p: LatLng) => tiles.has(tileAt(p));
-  const built = precise ? await measured(tiles, osm, box, heights, disk, onStatus) : [];
-  return { box, osm, heights, known, precise, source: precise ? LASER : ground.source, credit: ground.credit, decks: built.flatMap((b) => b.decks), roofs: built.flatMap((b) => b.roofs) };
+  const [built, kerbs] = await Promise.all([precise ? measured(tiles, osm, box, heights, disk, onStatus) : [], czech(box) ? pavements(tiles, osm, disk, onStatus) : []]);
+  return { box, osm, heights, known, precise, source: precise ? LASER : ground.source, credit: ground.credit, decks: built.flatMap((b) => b.decks), roofs: built.flatMap((b) => b.roofs), kerbs };
 }
 
 /** As few questions as the servers can answer in a few seconds each. */
@@ -184,7 +186,7 @@ async function measured(tiles: Tiles, osm: OsmRaw, box: Box, bare: (p: LatLng) =
   const kept = await disk.all<Built>("built", tiles);
   const missing = new Set([...tiles].filter((t) => !kept.has(t)));
   if (!missing.size) return [...kept.values()];
-  onStatus("Measuring bridges and roofs");
+  onStatus("Measuring roofs and pavements");
   const fresh = new Map([...missing].map((t): [number, Built] => [t, { decks: [], roofs: [] }]));
   try {
     const map = parseOsm(osm, { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2 });
@@ -204,6 +206,24 @@ async function measured(tiles: Tiles, osm: OsmRaw, box: Box, bare: (p: LatLng) =
     return [...kept.values()];
   }
   return [...kept.values(), ...fresh.values()];
+}
+
+/** Kerbs and pavements, where a survey has them. Without it he goes by the map. Each stretch of a street belongs to the square it begins in. */
+async function pavements(tiles: Tiles, osm: OsmRaw, disk: Shelf, onStatus: (text: string) => void): Promise<Kerb[]> {
+  const kept = await disk.all<Kerb[]>("kerbs", tiles);
+  const fresh = new Map([...tiles].filter((t) => !kept.has(t)).map((t): [number, Kerb[]] => [t, []]));
+  if (fresh.size) {
+    onStatus("Measuring roofs and pavements");
+    try {
+      const home = new Map(osm.elements.flatMap((e) => (e.type === "node" && e.lat !== undefined && e.lon !== undefined ? [[e.id, tileAt({ lat: e.lat, lng: e.lon })] as const] : [])));
+      for (const k of await kerbsOf(osm, (p) => fresh.has(tileAt(p)))) fresh.get(home.get(k[1])!)!.push(k);
+      await disk.keep("kerbs", fresh);
+    } catch (e) {
+      console.warn("[traveller] measured pavements not available, going by the map:", e instanceof Error ? e.message : e);
+      fresh.clear();
+    }
+  }
+  return [...kept.values(), ...fresh.values()].flat();
 }
 
 const zip = promisify(gzip);

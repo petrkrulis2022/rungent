@@ -19,6 +19,7 @@ import {
   segmentsCross,
   type Vec2,
 } from "./geo.js";
+import { kerbIndex, measuredStreet, type Kerb, type Sides } from "./kerbs.js";
 import { finish, type Steps } from "./steps.js";
 import type { Building, CityMap, CrossingType, PointFeature, Way, WayKind } from "./osm.js";
 
@@ -65,6 +66,8 @@ export interface GEdge {
   /** The straight line runs through a house, although the map does not call it a passage. */
   throughHouse: boolean;
   crossing?: CrossingType;
+  /** Where its kerbs and pavements really are, seen from a to b. Missing where nobody has measured. */
+  beside?: Sides;
 }
 
 export interface NavGraph {
@@ -105,9 +108,9 @@ export function buildingIndex(map: CityMap): GridIndex<Building> {
 /** A height every so many metres is enough to follow a street up a hill. */
 const PIECE_M = 18;
 
-export const buildNavGraph = (map: CityMap, buildings = buildingIndex(map)): NavGraph => finish(graphSteps(map, buildings));
+export const buildNavGraph = (map: CityMap, buildings = buildingIndex(map), kerbs?: readonly Kerb[]): NavGraph => finish(graphSteps(map, buildings, kerbs));
 
-export function* graphSteps(map: CityMap, buildings: GridIndex<Building>): Steps<NavGraph> {
+export function* graphSteps(map: CityMap, buildings: GridIndex<Building>, kerbs: readonly Kerb[] = []): Steps<NavGraph> {
   const nodes: GNode[] = [];
   const edges: GEdge[] = [];
   const byOsm = new Map<number, number>();
@@ -175,9 +178,15 @@ export function* graphSteps(map: CityMap, buildings: GridIndex<Building>): Steps
     return /^(bollard|block|planter|cycle_barrier|jersey_barrier|log|chain|kissing_gate|stile|turnstile)$/.test(t.barrier) || (/gate/.test(t.barrier) && (t.locked === "yes" || /^(no|private)$/.test(t.motor_vehicle ?? t.access ?? "")));
   };
 
+  /** Nobody is sent along a main road on foot, unless somebody saw a pavement there. */
+  const assumed = ({ tags: t }: Way) => /^primary/.test(t.highway) && t.foot === undefined && !/^(no|private)$/.test(t.access ?? "");
+
+  const measured = kerbIndex(kerbs);
   let n = 0;
   for (const w of map.ways) {
     if (++n % 60 === 0) yield;
+    const street = measured.size && (w.kind === "road" || w.kind === "living") ? measuredStreet(w, w.pts.slice(1).map((p, i) => dist2(w.pts[i], p)), measured) : null;
+    const foot = w.foot || (street !== null && street.paved && assumed(w));
     for (let i = 0; i + 1 < w.nodes.length; i++) {
       const ends = [nodeFor(w.nodes[i]), nodeFor(w.nodes[i + 1])];
       const share = w.passage || w.underground ? 0 : inHouse(nodes[ends[0]], nodes[ends[1]]);
@@ -190,9 +199,9 @@ export function* graphSteps(map: CityMap, buildings: GridIndex<Building>): Steps
           kind: w.kind,
           way: w,
           name: w.name,
-          width: w.width,
+          width: street?.widths[i] ?? w.width,
           surface: w.surface,
-          foot: w.foot,
+          foot,
           footDir: w.footDir,
           bike: w.bike,
           bikeDir: w.bikeDir,
@@ -205,6 +214,7 @@ export function* graphSteps(map: CityMap, buildings: GridIndex<Building>): Steps
           underground: w.underground,
           throughHouse: share > 0.25,
           crossing: w.crossing,
+          ...(street ? { beside: street.sides[i] } : {}),
         });
     }
     if (w.steps > 0) {
